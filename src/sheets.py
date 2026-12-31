@@ -231,6 +231,34 @@ class SheetsClient:
             if "sheetId" in props:
                 sheet_meta_by_id[props["sheetId"]] = sh
 
+        def _hex_rgb(hex_color: str) -> dict[str, float]:
+            h = hex_color.lstrip("#")
+            return {
+                "red": round(int(h[0:2], 16) / 255.0, 4),
+                "green": round(int(h[2:4], 16) / 255.0, 4),
+                "blue": round(int(h[4:6], 16) / 255.0, 4),
+            }
+
+        def _grid_range(
+            sheet_id: int, r0: int, r1: int, c0: int, c1: int
+        ) -> dict[str, int]:
+            return {
+                "sheetId": sheet_id,
+                "startRowIndex": r0,
+                "endRowIndex": r1,
+                "startColumnIndex": c0,
+                "endColumnIndex": c1,
+            }
+
+        navy = _hex_rgb("#1E293B")
+        white = _hex_rgb("#FFFFFF")
+        stripe = _hex_rgb("#F8FAFC")
+        text_dark = _hex_rgb("#0F172A")
+        text_muted = _hex_rgb("#64748B")
+        text_sources = _hex_rgb("#334155")
+        border_soft = {"style": "SOLID", "color": _hex_rgb("#E2E8F0")}
+        border_head = {"style": "SOLID_MEDIUM", "color": _hex_rgb("#0F172A")}
+
         requests_body: list[dict[str, Any]] = [
             # Freeze Row 1 and Cols A:G on Leads
             {
@@ -245,39 +273,39 @@ class SheetsClient:
                     "fields": "gridProperties.frozenRowCount,gridProperties.frozenColumnCount",
                 }
             },
-            # Bold header row on Leads
+            # Freeze Row 1 on Config, Blacklist, and Logs (ensure Logs is visible)
             {
-                "repeatCell": {
-                    "range": {
-                        "sheetId": leads_ws.id,
-                        "startRowIndex": 0,
-                        "endRowIndex": 1,
-                        "startColumnIndex": 0,
-                        "endColumnIndex": len(LEADS_HEADERS),
+                "updateSheetProperties": {
+                    "properties": {
+                        "sheetId": config_ws.id,
+                        "gridProperties": {"frozenRowCount": 1},
                     },
-                    "cell": {
-                        "userEnteredFormat": {
-                            "textFormat": {"bold": True},
-                            "backgroundColor": {
-                                "red": 0.91,
-                                "green": 0.94,
-                                "blue": 0.98,
-                            },
-                        }
+                    "fields": "gridProperties.frozenRowCount",
+                }
+            },
+            {
+                "updateSheetProperties": {
+                    "properties": {
+                        "sheetId": blacklist_ws.id,
+                        "gridProperties": {"frozenRowCount": 1},
                     },
-                    "fields": "userEnteredFormat(textFormat,backgroundColor)",
+                    "fields": "gridProperties.frozenRowCount",
+                }
+            },
+            {
+                "updateSheetProperties": {
+                    "properties": {
+                        "sheetId": logs_ws.id,
+                        "hidden": False,
+                        "gridProperties": {"frozenRowCount": 1},
+                    },
+                    "fields": "hidden,gridProperties.frozenRowCount",
                 }
             },
             # Status dropdown on B2:B1000
             {
                 "setDataValidation": {
-                    "range": {
-                        "sheetId": leads_ws.id,
-                        "startRowIndex": 1,
-                        "endRowIndex": 1000,
-                        "startColumnIndex": 1,
-                        "endColumnIndex": 2,
-                    },
+                    "range": _grid_range(leads_ws.id, 1, 1000, 1, 2),
                     "rule": {
                         "condition": {
                             "type": "ONE_OF_LIST",
@@ -293,13 +321,7 @@ class SheetsClient:
             # Enabled checkbox validation on Config!C2:C100
             {
                 "setDataValidation": {
-                    "range": {
-                        "sheetId": config_ws.id,
-                        "startRowIndex": 1,
-                        "endRowIndex": 100,
-                        "startColumnIndex": 2,
-                        "endColumnIndex": 3,
-                    },
+                    "range": _grid_range(config_ws.id, 1, 100, 2, 3),
                     "rule": {
                         "condition": {"type": "BOOLEAN"},
                         "showCustomUi": True,
@@ -309,117 +331,425 @@ class SheetsClient:
             },
         ]
 
-        # Add Priority conditional formatting (C2:C1000) only if no rules exist yet
-        existing_cf = sheet_meta_by_id.get(leads_ws.id, {}).get(
-            "conditionalFormats", []
-        )
-        if not existing_cf:
-            priority_colors = [
-                ("HIGH", {"red": 0.85, "green": 0.95, "blue": 0.85}),
-                ("MEDIUM", {"red": 1.0, "green": 0.95, "blue": 0.8}),
-                ("LOW", {"red": 0.92, "green": 0.92, "blue": 0.92}),
-            ]
-            for idx, (label, bg_color) in enumerate(priority_colors):
+        # Alternating row striping (only if sheet has no bandedRanges yet)
+        for ws, r_end, c_end in [
+            (leads_ws, 1000, len(LEADS_HEADERS)),
+            (config_ws, 100, 5),
+            (blacklist_ws, 500, len(BLACKLIST_HEADERS)),
+            (logs_ws, 1000, len(LOGS_HEADERS)),
+        ]:
+            if not sheet_meta_by_id.get(ws.id, {}).get("bandedRanges"):
                 requests_body.append(
                     {
-                        "addConditionalFormatRule": {
-                            "index": idx,
-                            "rule": {
-                                "ranges": [
-                                    {
-                                        "sheetId": leads_ws.id,
-                                        "startRowIndex": 1,
-                                        "endRowIndex": 1000,
-                                        "startColumnIndex": 2,
-                                        "endColumnIndex": 3,
-                                    }
-                                ],
-                                "booleanRule": {
-                                    "condition": {
-                                        "type": "TEXT_EQ",
-                                        "values": [{"userEnteredValue": label}],
-                                    },
-                                    "format": {"backgroundColor": bg_color},
+                        "addBanding": {
+                            "bandedRange": {
+                                "range": _grid_range(ws.id, 0, r_end, 0, c_end),
+                                "rowProperties": {
+                                    "headerColor": navy,
+                                    "firstBandColor": white,
+                                    "secondBandColor": stripe,
                                 },
-                            },
+                            }
                         }
                     }
                 )
 
-        # Freeze Row 1 and style headers on Logs
+        # Header styling (dark slate-navy, white bold Roboto 10pt, 42px height)
+        for ws, c_end in [
+            (leads_ws, len(LEADS_HEADERS)),
+            (config_ws, 5),
+            (blacklist_ws, len(BLACKLIST_HEADERS)),
+            (logs_ws, len(LOGS_HEADERS)),
+        ]:
+            requests_body.extend(
+                [
+                    {
+                        "repeatCell": {
+                            "range": _grid_range(ws.id, 0, 1, 0, c_end),
+                            "cell": {
+                                "userEnteredFormat": {
+                                    "backgroundColor": navy,
+                                    "horizontalAlignment": "CENTER",
+                                    "verticalAlignment": "MIDDLE",
+                                    "wrapStrategy": "WRAP",
+                                    "padding": {
+                                        "top": 6,
+                                        "bottom": 6,
+                                        "left": 8,
+                                        "right": 8,
+                                    },
+                                    "textFormat": {
+                                        "fontFamily": "Roboto",
+                                        "fontSize": 10,
+                                        "bold": True,
+                                        "foregroundColor": white,
+                                    },
+                                }
+                            },
+                            "fields": "userEnteredFormat(backgroundColor,horizontalAlignment,verticalAlignment,wrapStrategy,padding,textFormat)",
+                        }
+                    },
+                    {
+                        "updateDimensionProperties": {
+                            "range": {
+                                "sheetId": ws.id,
+                                "dimension": "ROWS",
+                                "startIndex": 0,
+                                "endIndex": 1,
+                            },
+                            "properties": {"pixelSize": 42},
+                            "fields": "pixelSize",
+                        }
+                    },
+                ]
+            )
+
+        # Body defaults & soft grid borders
+        for ws, r_end, border_r_end, c_end in [
+            (leads_ws, 1000, 100, len(LEADS_HEADERS)),
+            (config_ws, 100, 30, 5),
+            (blacklist_ws, 500, 50, len(BLACKLIST_HEADERS)),
+            (logs_ws, 1000, 100, len(LOGS_HEADERS)),
+        ]:
+            requests_body.extend(
+                [
+                    {
+                        "repeatCell": {
+                            "range": _grid_range(ws.id, 1, r_end, 0, c_end),
+                            "cell": {
+                                "userEnteredFormat": {
+                                    "horizontalAlignment": "LEFT",
+                                    "verticalAlignment": "TOP",
+                                    "wrapStrategy": "WRAP",
+                                    "padding": {
+                                        "top": 6,
+                                        "bottom": 6,
+                                        "left": 8,
+                                        "right": 8,
+                                    },
+                                    "textFormat": {
+                                        "fontFamily": "Roboto",
+                                        "fontSize": 10,
+                                        "bold": False,
+                                        "foregroundColor": text_dark,
+                                    },
+                                }
+                            },
+                            "fields": "userEnteredFormat(horizontalAlignment,verticalAlignment,wrapStrategy,padding,textFormat)",
+                        }
+                    },
+                    {
+                        "updateBorders": {
+                            "range": _grid_range(ws.id, 0, border_r_end, 0, c_end),
+                            "top": border_soft,
+                            "bottom": border_soft,
+                            "left": border_soft,
+                            "right": border_soft,
+                            "innerHorizontal": border_soft,
+                            "innerVertical": border_soft,
+                        }
+                    },
+                    {
+                        "updateBorders": {
+                            "range": _grid_range(ws.id, 0, 1, 0, c_end),
+                            "bottom": border_head,
+                        }
+                    },
+                ]
+            )
+
+        # Column refinements on Leads
         requests_body.extend(
             [
                 {
-                    "updateSheetProperties": {
-                        "properties": {
-                            "sheetId": logs_ws.id,
-                            "gridProperties": {"frozenRowCount": 1},
+                    "repeatCell": {
+                        "range": _grid_range(leads_ws.id, 1, 1000, 0, 1),
+                        "cell": {
+                            "userEnteredFormat": {
+                                "horizontalAlignment": "CENTER",
+                                "wrapStrategy": "CLIP",
+                                "textFormat": {
+                                    "fontFamily": "Roboto Mono",
+                                    "fontSize": 9,
+                                    "foregroundColor": text_muted,
+                                },
+                            }
                         },
-                        "fields": "gridProperties.frozenRowCount",
+                        "fields": "userEnteredFormat(horizontalAlignment,wrapStrategy,textFormat)",
                     }
                 },
                 {
                     "repeatCell": {
-                        "range": {
-                            "sheetId": logs_ws.id,
-                            "startRowIndex": 0,
-                            "endRowIndex": 1,
-                            "startColumnIndex": 0,
-                            "endColumnIndex": len(LOGS_HEADERS),
-                        },
+                        "range": _grid_range(leads_ws.id, 1, 1000, 4, 5),
                         "cell": {
                             "userEnteredFormat": {
-                                "textFormat": {"bold": True},
-                                "backgroundColor": {
-                                    "red": 0.91,
-                                    "green": 0.94,
-                                    "blue": 0.98,
+                                "textFormat": {
+                                    "fontFamily": "Roboto",
+                                    "fontSize": 10,
+                                    "bold": True,
+                                    "foregroundColor": text_dark,
+                                }
+                            }
+                        },
+                        "fields": "userEnteredFormat.textFormat",
+                    }
+                },
+                {
+                    "repeatCell": {
+                        "range": _grid_range(leads_ws.id, 1, 1000, 5, 6),
+                        "cell": {
+                            "userEnteredFormat": {
+                                "wrapStrategy": "CLIP",
+                                "textFormat": {
+                                    "fontFamily": "Roboto",
+                                    "fontSize": 9,
+                                    "foregroundColor": text_sources,
                                 },
                             }
                         },
-                        "fields": "userEnteredFormat(textFormat,backgroundColor)",
+                        "fields": "userEnteredFormat(wrapStrategy,textFormat)",
+                    }
+                },
+                {
+                    "repeatCell": {
+                        "range": _grid_range(leads_ws.id, 1, 1000, 19, 20),
+                        "cell": {
+                            "userEnteredFormat": {
+                                "wrapStrategy": "WRAP",
+                                "textFormat": {
+                                    "fontFamily": "Roboto",
+                                    "fontSize": 9,
+                                    "foregroundColor": text_sources,
+                                },
+                            }
+                        },
+                        "fields": "userEnteredFormat(wrapStrategy,textFormat)",
+                    }
+                },
+            ]
+        )
+        for col_idx in (1, 2, 3, 7, 20):
+            requests_body.append(
+                {
+                    "repeatCell": {
+                        "range": _grid_range(
+                            leads_ws.id, 1, 1000, col_idx, col_idx + 1
+                        ),
+                        "cell": {
+                            "userEnteredFormat": {"horizontalAlignment": "CENTER"}
+                        },
+                        "fields": "userEnteredFormat.horizontalAlignment",
+                    }
+                }
+            )
+
+        # Column refinements on Config, Blacklist, and Logs
+        requests_body.append(
+            {
+                "repeatCell": {
+                    "range": _grid_range(config_ws.id, 1, 100, 0, 1),
+                    "cell": {
+                        "userEnteredFormat": {
+                            "textFormat": {
+                                "fontFamily": "Roboto",
+                                "fontSize": 10,
+                                "bold": True,
+                                "foregroundColor": text_dark,
+                            }
+                        }
+                    },
+                    "fields": "userEnteredFormat.textFormat",
+                }
+            }
+        )
+        for col_idx in (2, 3):
+            requests_body.append(
+                {
+                    "repeatCell": {
+                        "range": _grid_range(
+                            config_ws.id, 1, 100, col_idx, col_idx + 1
+                        ),
+                        "cell": {
+                            "userEnteredFormat": {"horizontalAlignment": "CENTER"}
+                        },
+                        "fields": "userEnteredFormat.horizontalAlignment",
+                    }
+                }
+            )
+        requests_body.append(
+            {
+                "repeatCell": {
+                    "range": _grid_range(blacklist_ws.id, 1, 500, 1, 2),
+                    "cell": {
+                        "userEnteredFormat": {"horizontalAlignment": "CENTER"}
+                    },
+                    "fields": "userEnteredFormat.horizontalAlignment",
+                }
+            }
+        )
+        for col_idx in (1, 2, 3, 5, 6, 7):
+            requests_body.append(
+                {
+                    "repeatCell": {
+                        "range": _grid_range(
+                            logs_ws.id, 1, 1000, col_idx, col_idx + 1
+                        ),
+                        "cell": {
+                            "userEnteredFormat": {"horizontalAlignment": "CENTER"}
+                        },
+                        "fields": "userEnteredFormat.horizontalAlignment",
+                    }
+                }
+            )
+        requests_body.append(
+            {
+                "repeatCell": {
+                    "range": _grid_range(logs_ws.id, 1, 1000, 9, 10),
+                    "cell": {
+                        "userEnteredFormat": {
+                            "wrapStrategy": "CLIP",
+                            "textFormat": {
+                                "fontFamily": "Roboto",
+                                "fontSize": 9,
+                                "foregroundColor": text_sources,
+                            },
+                        }
+                    },
+                    "fields": "userEnteredFormat(wrapStrategy,textFormat)",
+                }
+            }
+        )
+
+        # Balanced column widths (px)
+        col_widths_by_sheet = {
+            leads_ws.id: [
+                120, 132, 82, 108, 155, 165, 205, 72, 320, 350, 260,
+                300, 300, 260, 280, 250, 270, 280, 280, 240, 135,
+            ],
+            config_ws.id: [130, 420, 90, 90, 340],
+            blacklist_ws.id: [340, 110, 320],
+            logs_ws.id: [165, 105, 110, 145, 230, 95, 95, 85, 360, 300],
+        }
+        for sheet_id, widths in col_widths_by_sheet.items():
+            for col_idx, px in enumerate(widths):
+                requests_body.append(
+                    {
+                        "updateDimensionProperties": {
+                            "range": {
+                                "sheetId": sheet_id,
+                                "dimension": "COLUMNS",
+                                "startIndex": col_idx,
+                                "endIndex": col_idx + 1,
+                            },
+                            "properties": {"pixelSize": px},
+                            "fields": "pixelSize",
+                        }
+                    }
+                )
+
+        # Basic filters on Leads & Logs
+        requests_body.extend(
+            [
+                {
+                    "setBasicFilter": {
+                        "filter": {
+                            "range": _grid_range(
+                                leads_ws.id, 0, 1000, 0, len(LEADS_HEADERS)
+                            )
+                        }
+                    }
+                },
+                {
+                    "setBasicFilter": {
+                        "filter": {
+                            "range": _grid_range(
+                                logs_ws.id, 0, 1000, 0, len(LOGS_HEADERS)
+                            )
+                        }
                     }
                 },
             ]
         )
 
-        # Add Status conditional formatting on Logs!C2:C1000 only if no rules exist yet
-        existing_logs_cf = sheet_meta_by_id.get(logs_ws.id, {}).get(
-            "conditionalFormats", []
-        )
-        if not existing_logs_cf:
-            log_status_colors = [
-                ("SUCCESS", {"red": 0.85, "green": 0.95, "blue": 0.85}),
-                ("PARTIAL", {"red": 1.0, "green": 0.95, "blue": 0.8}),
-                ("FAILED", {"red": 0.98, "green": 0.85, "blue": 0.85}),
-                ("NO_WORK", {"red": 0.92, "green": 0.92, "blue": 0.92}),
-            ]
-            for idx, (label, bg_color) in enumerate(log_status_colors):
+        # High-contrast conditional formatting badges (only if no rules exist yet)
+        def _add_badge_rules(
+            sheet_id: int,
+            col_idx: int,
+            specs: list[tuple[str, str, str, bool]],
+            start_index: int = 0,
+        ) -> None:
+            for offset, (label, bg_hex, fg_hex, bold) in enumerate(specs):
                 requests_body.append(
                     {
                         "addConditionalFormatRule": {
-                            "index": idx,
+                            "index": start_index + offset,
                             "rule": {
                                 "ranges": [
-                                    {
-                                        "sheetId": logs_ws.id,
-                                        "startRowIndex": 1,
-                                        "endRowIndex": 1000,
-                                        "startColumnIndex": 2,
-                                        "endColumnIndex": 3,
-                                    }
+                                    _grid_range(
+                                        sheet_id, 1, 1000, col_idx, col_idx + 1
+                                    )
                                 ],
                                 "booleanRule": {
                                     "condition": {
                                         "type": "TEXT_EQ",
                                         "values": [{"userEnteredValue": label}],
                                     },
-                                    "format": {"backgroundColor": bg_color},
+                                    "format": {
+                                        "backgroundColor": _hex_rgb(bg_hex),
+                                        "textFormat": {
+                                            "foregroundColor": _hex_rgb(fg_hex),
+                                            "bold": bold,
+                                        },
+                                    },
                                 },
                             },
                         }
                     }
                 )
+
+        existing_cf = sheet_meta_by_id.get(leads_ws.id, {}).get(
+            "conditionalFormats", []
+        )
+        if not existing_cf:
+            _add_badge_rules(
+                leads_ws.id,
+                2,
+                [
+                    ("HIGH", "#DCFCE7", "#166534", True),
+                    ("MEDIUM", "#FEF3C7", "#92400E", True),
+                    ("LOW", "#F1F5F9", "#475569", True),
+                ],
+                start_index=0,
+            )
+            _add_badge_rules(
+                leads_ws.id,
+                1,
+                [
+                    ("New", "#E0F2FE", "#075985", True),
+                    ("Connect Sent", "#E0E7FF", "#3730A3", False),
+                    ("Accepted", "#FEF3C7", "#92400E", True),
+                    ("Ready to Message", "#DCFCE7", "#166534", True),
+                    ("Messaged", "#F3E8FF", "#6B21A8", False),
+                    ("Skip", "#F1F5F9", "#64748B", False),
+                ],
+                start_index=3,
+            )
+
+        existing_logs_cf = sheet_meta_by_id.get(logs_ws.id, {}).get(
+            "conditionalFormats", []
+        )
+        if not existing_logs_cf:
+            _add_badge_rules(
+                logs_ws.id,
+                2,
+                [
+                    ("SUCCESS", "#DCFCE7", "#166534", True),
+                    ("PARTIAL", "#FEF3C7", "#92400E", True),
+                    ("FAILED", "#FEE2E2", "#991B1B", True),
+                    ("NO_WORK", "#F1F5F9", "#475569", False),
+                ],
+                start_index=0,
+            )
 
         self.spreadsheet.batch_update({"requests": requests_body})
 
