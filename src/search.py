@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import re
+import threading
 import time
 from typing import Any
 from urllib.parse import urlparse
@@ -193,6 +194,7 @@ class SearchClient:
         timeout: int = 20,
         max_retries: int = 3,
         session: requests.Session | None = None,
+        compact_enrich: bool | None = None,
     ) -> None:
         self.serper_api_key = serper_api_key
         self.tavily_api_key = tavily_api_key
@@ -205,7 +207,21 @@ class SearchClient:
         self.jina_max_chars = jina_max_chars
         self.timeout = timeout
         self.max_retries = max_retries
-        self.session = session or requests.Session()
+        self.compact_enrich = (
+            (self.provider == "tavily") if compact_enrich is None else bool(compact_enrich)
+        )
+        self._injected_session = session
+        self._thread_local = threading.local()
+
+    def _get_session(self) -> requests.Session:
+        """Return injected session (for tests) or a thread-local requests.Session."""
+        if self._injected_session is not None:
+            return self._injected_session
+        sess = getattr(self._thread_local, "session", None)
+        if sess is None:
+            sess = requests.Session()
+            self._thread_local.session = sess
+        return sess
 
     def tavily_search(
         self,
@@ -238,7 +254,7 @@ class SearchClient:
         last_exc: Exception | None = None
         for attempt in range(self.max_retries):
             try:
-                response = self.session.post(
+                response = self._get_session().post(
                     TAVILY_SEARCH_URL,
                     headers=headers,
                     json=payload,
@@ -334,7 +350,7 @@ class SearchClient:
         last_exc: Exception | None = None
         for attempt in range(self.max_retries):
             try:
-                response = self.session.post(
+                response = self._get_session().post(
                     SERPER_SEARCH_URL,
                     headers=headers,
                     json=payload,
@@ -386,7 +402,7 @@ class SearchClient:
             headers["Authorization"] = f"Bearer {self.jina_api_key}"
 
         try:
-            response = self.session.get(
+            response = self._get_session().get(
                 f"{JINA_READER_BASE}{url}",
                 headers=headers,
                 timeout=self.timeout,
@@ -535,21 +551,28 @@ class SearchClient:
         company_website_excerpt = ""
         news_article_excerpt = ""
 
-        if company_hint:
-            company_query = f'"{company_hint}" official website'
-            if market_hint and market_hint.upper() in {"US", "AU", "CA"}:
-                company_query += f" {market_hint.upper()}"
-            company_snippets = self.web_search(
+        if company_hint and self.compact_enrich:
+            market_part = (
+                f"{market_hint.upper()} "
+                if market_hint and market_hint.upper() in {"US", "AU", "CA"}
+                else ""
+            )
+            company_query = (
+                f'"{company_hint}" {market_part}'
+                "website OR ecommerce OR Shopify OR launch OR news"
+            )
+            combined_results = self.web_search(
                 company_query,
-                num=5,
+                num=6,
                 exclude_domains=(
                     TAVILY_COMPANY_EXCLUDE_DOMAINS
                     if self.provider == "tavily"
                     else None
                 ),
             )
+            company_snippets = combined_results
 
-            for item in company_snippets:
+            for item in combined_results:
                 link = str(item.get("link", "")).strip()
                 if not link:
                     continue
@@ -570,28 +593,74 @@ class SearchClient:
                     company_website, max_chars=self.jina_max_chars
                 )
 
-            news_query = f'"{company_hint}" (launch OR funding OR expansion OR hiring OR Shopify OR ecommerce)'
-            news_snippets = self.web_search(news_query, num=5, tbs="qdr:y")
-        elif full_name:
-            news_query = f'"{full_name}" (ecommerce OR Shopify OR interview OR launch)'
-            news_snippets = self.web_search(news_query, num=5)
+            news_snippets = [
+                item
+                for item in combined_results
+                if str(item.get("link", "")).strip()
+                and str(item.get("link", "")).strip() != company_website
+            ]
+            for item in news_snippets:
+                link = str(item.get("link", "")).strip()
+                if link and link not in source_urls:
+                    source_urls.append(link)
+        else:
+            if company_hint:
+                company_query = f'"{company_hint}" official website'
+                if market_hint and market_hint.upper() in {"US", "AU", "CA"}:
+                    company_query += f" {market_hint.upper()}"
+                company_snippets = self.web_search(
+                    company_query,
+                    num=5,
+                    exclude_domains=(
+                        TAVILY_COMPANY_EXCLUDE_DOMAINS
+                        if self.provider == "tavily"
+                        else None
+                    ),
+                )
 
-        company_domain = extract_domain(company_website)
-        for item in news_snippets:
-            link = str(item.get("link", "")).strip()
-            if not link:
-                continue
-            if is_domain_blacklisted(link, blacklisted_domains):
-                continue
-            if link not in source_urls:
-                source_urls.append(link)
-            if (
-                not news_article_excerpt
-                and link != company_website
-                and not _is_excluded_company_site(link)
-                and extract_domain(link) != company_domain
-            ):
-                news_article_excerpt = self.fetch_jina_reader(link, max_chars=1500)
+                for item in company_snippets:
+                    link = str(item.get("link", "")).strip()
+                    if not link:
+                        continue
+                    if is_domain_blacklisted(link, blacklisted_domains):
+                        logger.info(
+                            "Skipping candidate %s: domain %s is blacklisted",
+                            li_url,
+                            extract_domain(link),
+                        )
+                        return None
+                    if not company_website and not _is_excluded_company_site(link):
+                        company_website = link
+
+                if company_website:
+                    if company_website not in source_urls:
+                        source_urls.append(company_website)
+                    company_website_excerpt = self.fetch_jina_reader(
+                        company_website, max_chars=self.jina_max_chars
+                    )
+
+                news_query = f'"{company_hint}" (launch OR funding OR expansion OR hiring OR Shopify OR ecommerce)'
+                news_snippets = self.web_search(news_query, num=5, tbs="qdr:y")
+            elif full_name:
+                news_query = f'"{full_name}" (ecommerce OR Shopify OR interview OR launch)'
+                news_snippets = self.web_search(news_query, num=5)
+
+            company_domain = extract_domain(company_website)
+            for item in news_snippets:
+                link = str(item.get("link", "")).strip()
+                if not link:
+                    continue
+                if is_domain_blacklisted(link, blacklisted_domains):
+                    continue
+                if link not in source_urls:
+                    source_urls.append(link)
+                if (
+                    not news_article_excerpt
+                    and link != company_website
+                    and not _is_excluded_company_site(link)
+                    and extract_domain(link) != company_domain
+                ):
+                    news_article_excerpt = self.fetch_jina_reader(link, max_chars=1500)
 
         enriched = dict(candidate)
         enriched.update(

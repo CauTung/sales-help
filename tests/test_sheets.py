@@ -9,6 +9,7 @@ from unittest.mock import MagicMock
 from src.schemas import FollowUpDraft, ProspectReport
 from src.sheets import (
     BLACKLIST_TAB,
+    CONFIG_DEFAULT_ROWS,
     CONFIG_TAB,
     LEADS_HEADERS,
     LEADS_TAB,
@@ -217,3 +218,58 @@ def test_logs_headers_and_append_run_log() -> None:
     assert appended_row[2] == "PARTIAL"
     assert len(appended_row[8]) == 500
     assert logs_ws.append_row.call_args.kwargs["value_input_option"] == "RAW"
+
+
+def test_config_default_rows_for_100_per_day() -> None:
+    assert CONFIG_DEFAULT_ROWS[1][0] == "DAILY_LIMIT"
+    assert CONFIG_DEFAULT_ROWS[1][1] == "100"
+    query_rows = [r for r in CONFIG_DEFAULT_ROWS[2:] if r[0] == "QUERY"]
+    assert len(query_rows) == 16
+    assert {r[3] for r in query_rows} == {"AU", "US", "CA"}
+
+
+def test_append_leads_batch_uses_raw_value_input_option() -> None:
+    leads_ws = MagicMock()
+    spreadsheet = MagicMock()
+    spreadsheet.worksheet.return_value = leads_ws
+
+    client = SheetsClient(sheet_id="sheet-1", spreadsheet=spreadsheet)
+    client.append_leads_batch(
+        [
+            ("id1", _sample_report(), "2026-12-31 06:30"),
+            ("id2", _sample_report(), "2026-12-31 06:30"),
+        ]
+    )
+
+    leads_ws.append_rows.assert_called_once()
+    rows_arg = leads_ws.append_rows.call_args.args[0]
+    assert len(rows_arg) == 2
+    assert leads_ws.append_rows.call_args.kwargs["value_input_option"] == "RAW"
+
+
+def test_sync_config_updates_limit_and_appends_only_missing_queries() -> None:
+    config_ws = MagicMock()
+    config_ws.id = 123
+    existing_query = CONFIG_DEFAULT_ROWS[2][1]
+    config_ws.get_all_values.return_value = [
+        ["Key", "Value", "Enabled", "Market", "Notes"],
+        ["DAILY_LIMIT", "25", "TRUE", "", "Old limit"],
+        ["QUERY", existing_query, "TRUE", "AU", "Already present"],
+    ]
+
+    spreadsheet = MagicMock()
+    spreadsheet.worksheet.return_value = config_ws
+
+    client = SheetsClient(sheet_id="sheet-1", spreadsheet=spreadsheet)
+    result = client.sync_config(target_daily_limit=100)
+
+    assert result == {"updated_limit": 100, "added_queries": 15}
+    config_ws.update.assert_called_once_with(
+        range_name="B2",
+        values=[["100"]],
+        value_input_option="RAW",
+    )
+    config_ws.append_rows.assert_called_once()
+    appended = config_ws.append_rows.call_args.args[0]
+    assert len(appended) == 15
+    assert all(r[1].lower() != existing_query.lower() for r in appended)

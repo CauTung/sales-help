@@ -298,3 +298,90 @@ def test_xray_search_tavily_strips_site_operator_and_uses_include_domains() -> N
     assert [r["linkedin_url"] for r in results] == [
         "https://www.linkedin.com/in/alice-au"
     ]
+
+
+def test_enrich_candidate_compact_tavily_uses_single_search() -> None:
+    session = MagicMock()
+    search_resp = MagicMock()
+    search_resp.status_code = 200
+    search_resp.raise_for_status.return_value = None
+    search_resp.json.return_value = {
+        "results": [
+            {
+                "title": "BrandX Official Store",
+                "url": "https://brandx.example.com",
+                "content": "DTC Shopify Plus storefront.",
+            },
+            {
+                "title": "BrandX Launches AU Warehouse",
+                "url": "https://news.example.com/brandx-au",
+                "content": "BrandX expanded logistics in Sydney.",
+            },
+        ]
+    }
+    session.post.return_value = search_resp
+    jina_resp = MagicMock()
+    jina_resp.text = "BrandX website homepage content"
+    jina_resp.raise_for_status.return_value = None
+    session.get.return_value = jina_resp
+
+    client = SearchClient(
+        tavily_api_key="tvly-test",
+        provider="tavily",
+        compact_enrich=True,
+        session=session,
+    )
+    enriched = client.enrich_candidate(
+        candidate={
+            "linkedin_url": "https://www.linkedin.com/in/alex-chen",
+            "full_name": "Alex Chen",
+            "company_hint": "BrandX",
+            "market_hint": "AU",
+        },
+        blacklisted_domains={"blocked.example.com"},
+    )
+    assert enriched is not None
+    assert session.post.call_count == 1
+    assert session.get.call_count == 1
+    assert enriched["company_website"] == "https://brandx.example.com"
+    assert len(enriched["news_snippets"]) == 1
+    assert "https://news.example.com/brandx-au" in enriched["source_urls"]
+
+
+def test_enrich_candidate_non_compact_uses_two_searches() -> None:
+    session = MagicMock()
+    search_resp = MagicMock()
+    search_resp.status_code = 200
+    search_resp.raise_for_status.return_value = None
+    search_resp.json.return_value = {
+        "results": [
+            {
+                "title": "BrandX Official Store",
+                "url": "https://brandx.example.com",
+                "content": "DTC Shopify Plus storefront.",
+            }
+        ]
+    }
+    session.post.return_value = search_resp
+    jina_resp = MagicMock()
+    jina_resp.text = "Homepage"
+    jina_resp.raise_for_status.return_value = None
+    session.get.return_value = jina_resp
+
+    client = SearchClient(
+        tavily_api_key="tvly-test",
+        provider="tavily",
+        compact_enrich=False,
+        session=session,
+    )
+    enriched = client.enrich_candidate(
+        candidate={
+            "linkedin_url": "https://www.linkedin.com/in/alex-chen",
+            "full_name": "Alex Chen",
+            "company_hint": "BrandX",
+            "market_hint": "AU",
+        },
+        blacklisted_domains=set(),
+    )
+    assert enriched is not None
+    assert session.post.call_count == 2

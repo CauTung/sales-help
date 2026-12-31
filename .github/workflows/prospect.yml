@@ -12,14 +12,17 @@ on:
           - discover
           - followup
           - init-sheet
+          - sync-config
       limit:
         description: "Optional override limit (leave empty to use Config sheet)"
         required: false
         default: ""
         type: string
   schedule:
-    # 06:30 Asia/Ho_Chi_Minh (UTC+7) daily -> discover
+    # 06:30 Asia/Ho_Chi_Minh (UTC+7) daily -> discover wave 1 (50 leads)
     - cron: "30 23 * * *"
+    # 13:30 Asia/Ho_Chi_Minh (UTC+7) daily -> discover wave 2 (50 leads)
+    - cron: "30 6 * * *"
     # Every 2 hours -> followup
     - cron: "0 */2 * * *"
 
@@ -30,7 +33,7 @@ concurrency:
 jobs:
   run-agent:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
 
     steps:
       - name: Checkout repository
@@ -50,12 +53,13 @@ jobs:
         shell: bash
         run: |
           if [ "${{ github.event_name }}" = "schedule" ]; then
-            if [ "${{ github.event.schedule }}" = "30 23 * * *" ]; then
+            if [ "${{ github.event.schedule }}" = "30 23 * * *" ] || [ "${{ github.event.schedule }}" = "30 6 * * *" ]; then
               MODE="discover"
+              LIMIT="50"
             else
               MODE="followup"
+              LIMIT=""
             fi
-            LIMIT=""
           else
             MODE="${{ github.event.inputs.mode }}"
             LIMIT="${{ github.event.inputs.limit }}"
@@ -73,6 +77,10 @@ jobs:
           JINA_API_KEY: ${{ secrets.JINA_API_KEY }}
           GEMINI_MODEL_DISCOVER: ${{ vars.GEMINI_MODEL_DISCOVER }}
           GEMINI_MODEL_FOLLOWUP: ${{ vars.GEMINI_MODEL_FOLLOWUP }}
+          ENRICH_WORKERS: ${{ vars.ENRICH_WORKERS }}
+          TAVILY_COMPACT_ENRICH: ${{ vars.TAVILY_COMPACT_ENRICH }}
+          GEMINI_REQUEST_DELAY_SEC: ${{ vars.GEMINI_REQUEST_DELAY_SEC }}
+          SHEETS_BATCH_SIZE: ${{ vars.SHEETS_BATCH_SIZE }}
         run: |
           ARGS=("--mode" "${{ steps.config.outputs.mode }}")
           if [ -n "${{ steps.config.outputs.limit }}" ]; then

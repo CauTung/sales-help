@@ -70,7 +70,8 @@ STATUS_OPTIONS: list[str] = [
 
 CONFIG_DEFAULT_ROWS: list[list[Any]] = [
     ["Key", "Value", "Enabled", "Market", "Notes"],
-    ["DAILY_LIMIT", "25", True, "", "Số lượng prospect tối đa tìm mỗi ngày"],
+    ["DAILY_LIMIT", "100", True, "", "Số lượng prospect tối đa tìm mỗi ngày"],
+    # AU (4 queries)
     [
         "QUERY",
         '"Head of eCommerce" Shopify Australia',
@@ -80,11 +81,90 @@ CONFIG_DEFAULT_ROWS: list[list[Any]] = [
     ],
     [
         "QUERY",
+        '"Head of Digital" OR "Director of eCommerce" Sydney Shopify',
+        True,
+        "AU",
+        "Client - Digital/eCommerce leader tại Sydney",
+    ],
+    [
+        "QUERY",
+        '"Founder" OR "CEO" eCommerce Melbourne Shopify',
+        True,
+        "AU",
+        "Client - Founder/CEO eCommerce tại Melbourne",
+    ],
+    [
+        "QUERY",
+        '"Shopify Partner" OR "eCommerce Agency" Founder Australia',
+        True,
+        "AU",
+        "Partner - Agency cần đối tác tech tại Úc",
+    ],
+    # US (9 queries)
+    [
+        "QUERY",
         '"Founder" OR "CEO" Shopify "United States"',
         True,
         "US",
         "Client - Founder/CEO thương hiệu eCommerce tại Mỹ",
     ],
+    [
+        "QUERY",
+        '"Head of eCommerce" OR "VP of eCommerce" "Shopify Plus" US',
+        True,
+        "US",
+        "Client - Lãnh đạo Shopify Plus tại Mỹ",
+    ],
+    [
+        "QUERY",
+        '"Director of eCommerce" California Shopify',
+        True,
+        "US",
+        "Client - Director eCommerce tại California",
+    ],
+    [
+        "QUERY",
+        '"Head of Digital" OR "VP Digital" "New York" eCommerce',
+        True,
+        "US",
+        "Client - VP/Head of Digital tại New York",
+    ],
+    [
+        "QUERY",
+        '"Founder" OR "CEO" DTC Texas Shopify',
+        True,
+        "US",
+        "Client - Brand DTC tại Texas",
+    ],
+    [
+        "QUERY",
+        '"CTO" OR "Head of Engineering" eCommerce Shopify "United States"',
+        True,
+        "US",
+        "Client - Tech leader eCommerce tại Mỹ",
+    ],
+    [
+        "QUERY",
+        '"Founder" OR "Head of eCommerce" beauty OR skincare Shopify US',
+        True,
+        "US",
+        "Client - Ngành Beauty/Skincare tại Mỹ",
+    ],
+    [
+        "QUERY",
+        '"Founder" OR "Director of eCommerce" fashion OR apparel Shopify US',
+        True,
+        "US",
+        "Client - Ngành Fashion/Apparel tại Mỹ",
+    ],
+    [
+        "QUERY",
+        '"Shopify Partner" OR "Digital Agency" Founder "United States"',
+        True,
+        "US",
+        "Partner - Agency cần đối tác tech tại Mỹ",
+    ],
+    # CA (3 queries)
     [
         "QUERY",
         '"Director of eCommerce" Canada',
@@ -94,10 +174,17 @@ CONFIG_DEFAULT_ROWS: list[list[Any]] = [
     ],
     [
         "QUERY",
-        '"Shopify Partner" OR "eCommerce Agency" Founder Australia',
+        '"Head of eCommerce" OR "Founder" Toronto Shopify',
         True,
-        "AU",
-        "Partner - Agency cần đối tác tech",
+        "CA",
+        "Client - eCommerce leader tại Toronto",
+    ],
+    [
+        "QUERY",
+        '"VP of eCommerce" OR "CTO" Vancouver Shopify',
+        True,
+        "CA",
+        "Client - eCommerce/Tech leader tại Vancouver",
     ],
 ]
 
@@ -831,6 +918,126 @@ class SheetsClient:
         ws = self.spreadsheet.worksheet(LEADS_TAB)
         row = report_to_row(lead_id, report, created_at)
         ws.append_row(row, value_input_option="RAW")
+
+    def append_leads_batch(
+        self, items: list[tuple[str, ProspectReport, str]]
+    ) -> None:
+        """Append multiple ProspectReport rows in one Sheets API call using RAW input."""
+        if not items:
+            return
+        ws = self.spreadsheet.worksheet(LEADS_TAB)
+        rows = [
+            report_to_row(lead_id, report, created_at)
+            for lead_id, report, created_at in items
+        ]
+        ws.append_rows(rows, value_input_option="RAW")
+
+    def sync_config(self, target_daily_limit: int = 100) -> dict[str, int]:
+        """Non-destructively update DAILY_LIMIT and append missing starter QUERY rows."""
+        ws = self._get_or_create_worksheet(CONFIG_TAB, rows=100, cols=6)
+        existing_rows = ws.get_all_values()
+
+        if not existing_rows:
+            rows_to_write = [list(r) for r in CONFIG_DEFAULT_ROWS]
+            rows_to_write[1][1] = str(target_daily_limit)
+            ws.update(
+                range_name=f"A1:E{len(rows_to_write)}",
+                values=rows_to_write,
+                value_input_option="RAW",
+            )
+            self.spreadsheet.batch_update(
+                {
+                    "requests": [
+                        {
+                            "setDataValidation": {
+                                "range": {
+                                    "sheetId": ws.id,
+                                    "startRowIndex": 1,
+                                    "endRowIndex": 100,
+                                    "startColumnIndex": 2,
+                                    "endColumnIndex": 3,
+                                },
+                                "rule": {
+                                    "condition": {"type": "BOOLEAN"},
+                                    "showCustomUi": True,
+                                    "strict": False,
+                                },
+                            }
+                        }
+                    ]
+                }
+            )
+            return {
+                "updated_limit": target_daily_limit,
+                "added_queries": len(rows_to_write) - 2,
+            }
+
+        limit_row_num: int | None = None
+        existing_queries: set[str] = set()
+        for row_num, row in enumerate(existing_rows[1:], start=2):
+            if not row:
+                continue
+            key = (row[0] if len(row) > 0 else "").strip().upper()
+            value = (row[1] if len(row) > 1 else "").strip()
+            if key == "DAILY_LIMIT" and limit_row_num is None:
+                limit_row_num = row_num
+            elif key == "QUERY" and value:
+                existing_queries.add(value.lower())
+
+        if limit_row_num is not None:
+            ws.update(
+                range_name=f"B{limit_row_num}",
+                values=[[str(target_daily_limit)]],
+                value_input_option="RAW",
+            )
+        else:
+            ws.append_row(
+                [
+                    "DAILY_LIMIT",
+                    str(target_daily_limit),
+                    True,
+                    "",
+                    "Số lượng prospect tối đa tìm mỗi ngày",
+                ],
+                value_input_option="RAW",
+            )
+
+        missing_rows: list[list[Any]] = []
+        for row in CONFIG_DEFAULT_ROWS[2:]:
+            q_text = str(row[1]).strip()
+            if q_text.lower() not in existing_queries:
+                missing_rows.append(list(row))
+
+        if missing_rows:
+            ws.append_rows(missing_rows, value_input_option="RAW")
+
+        self.spreadsheet.batch_update(
+            {
+                "requests": [
+                    {
+                        "setDataValidation": {
+                            "range": {
+                                "sheetId": ws.id,
+                                "startRowIndex": 1,
+                                "endRowIndex": 100,
+                                "startColumnIndex": 2,
+                                "endColumnIndex": 3,
+                            },
+                            "rule": {
+                                "condition": {"type": "BOOLEAN"},
+                                "showCustomUi": True,
+                                "strict": False,
+                            },
+                        }
+                    }
+                ]
+            }
+        )
+
+        return {
+            "updated_limit": target_daily_limit,
+            "added_queries": len(missing_rows),
+        }
 
     def get_accepted_leads_for_followup(self) -> list[dict[str, Any]]:
         """Return Leads rows with Status=='Accepted' and blank Col J."""

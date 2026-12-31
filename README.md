@@ -52,6 +52,12 @@ Khởi tạo 4 tab (`Leads`, `Config`, `Blacklist`, `Logs`), freeze cột `A:G`,
 .venv/bin/python src/main.py --mode init-sheet
 ```
 
+Nâng cấp tab `Config` lên `DAILY_LIMIT=100` và bổ sung các `QUERY` mẫu còn thiếu (không xóa dữ liệu cũ):
+
+```bash
+.venv/bin/python src/main.py --mode sync-config
+```
+
 Chạy test discovery 5 lead đầu:
 
 ```bash
@@ -98,6 +104,13 @@ Chạy unit tests:
    - *(Tùy chọn)* `JINA_API_KEY` (nếu vượt free tier Jina Reader)
 3. Kiểm tra tab **Actions → Prospecting Agent → Run workflow** để chạy thử `discover` hoặc `followup`.
 
-Lịch chạy tự động trong `.github/workflows/prospect.yml`:
-- `discover`: `30 23 * * *` UTC (06:30 sáng giờ Việt Nam, UTC+7)
+Lịch chạy tự động trong `.github/workflows/prospect.yml` (tối ưu cho 100 lead/ngày):
+- `discover` đợt 1 (50 lead): `30 23 * * *` UTC (06:30 sáng giờ Việt Nam, UTC+7)
+- `discover` đợt 2 (50 lead): `30 6 * * *` UTC (13:30 chiều giờ Việt Nam, UTC+7)
 - `followup`: `0 */2 * * *` (mỗi 2 tiếng tự động xử lý các dòng `Status = Accepted` chưa có tin nhắn ở cột `J`)
+
+Tùy chọn tăng tốc / tiết kiệm credit (đặt trong `.env` hoặc GitHub Actions Variables):
+- `ENRICH_WORKERS=4`: số luồng enrich song song (1–8)
+- `SHEETS_BATCH_SIZE=10`: số dòng gom lại ghi 1 lần lên Google Sheets
+- `TAVILY_COMPACT_ENRICH=true`: gộp tìm website + tin tức vào 1 lần gọi Tavily/lead (giảm ~50% credit)
+- `GEMINI_REQUEST_DELAY_SEC=0.5`: độ trễ giữa các lần gọi Gemini

@@ -69,7 +69,8 @@ def test_run_discover_isolates_errors_and_respects_blacklist() -> None:
     assert stats["skipped_blacklist"] == 1
     assert stats["failed"] == 1
     assert stats["saved"] == 1
-    sheets.append_lead.assert_called_once()
+    sheets.append_leads_batch.assert_called_once()
+    assert len(sheets.append_leads_batch.call_args.args[0]) == 1
     sheets.append_run_log.assert_called_once()
     log_kwargs = sheets.append_run_log.call_args.kwargs
     assert log_kwargs["mode"] == "discover"
@@ -103,6 +104,7 @@ def test_run_discover_dry_run_does_not_write_sheet() -> None:
     stats = run_discover(sheets, search, analyzer, dry_run=True)
     assert stats["saved"] == 1
     sheets.append_lead.assert_not_called()
+    sheets.append_leads_batch.assert_not_called()
     sheets.append_run_log.assert_not_called()
 
 
@@ -161,6 +163,47 @@ def test_run_log_helpers(monkeypatch) -> None:
     monkeypatch.setenv("GITHUB_REPOSITORY", "owner/repo")
     monkeypatch.setenv("GITHUB_RUN_ID", "42")
     assert _get_github_run_url() == "https://github.com/owner/repo/actions/runs/42"
+
+
+def test_run_discover_parallel_enrich_and_chunked_batch_flush() -> None:
+    sheets = MagicMock()
+    sheets.get_config.return_value = (
+        5,
+        [{"query": "Shopify AU", "market": "AU"}],
+    )
+    sheets.get_blacklist.return_value = (set(), set())
+    sheets.get_existing_lead_ids.return_value = set()
+
+    candidates = [
+        {"lead_id": f"id{i}", "linkedin_url": f"https://www.linkedin.com/in/lead-{i}"}
+        for i in range(1, 6)
+    ]
+    search = MagicMock()
+    search.xray_search_prospects.return_value = candidates
+    search.enrich_candidate.side_effect = lambda candidate, blacklisted_domains: candidate
+
+    analyzer = MagicMock()
+    analyzer.analyze_prospect.side_effect = lambda enriched: _make_report(
+        f"Lead {enriched['lead_id']}", enriched["linkedin_url"]
+    )
+
+    stats = run_discover(
+        sheets,
+        search,
+        analyzer,
+        limit_override=5,
+        dry_run=False,
+        enrich_workers=3,
+        batch_size=2,
+    )
+
+    assert stats["discovered"] == 5
+    assert stats["saved"] == 5
+    assert stats["failed"] == 0
+    # 5 rows with batch_size=2 -> 3 batch flushes (2, 2, 1)
+    assert sheets.append_leads_batch.call_count == 3
+    flush_sizes = [len(c.args[0]) for c in sheets.append_leads_batch.call_args_list]
+    assert flush_sizes == [2, 2, 1]
 
 
 def test_settings_resolve_search_provider() -> None:

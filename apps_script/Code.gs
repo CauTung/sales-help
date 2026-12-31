@@ -14,7 +14,7 @@ function onOpen() {
   SpreadsheetApp.getUi()
     .createMenu('🤖 WGT LinkedIn')
     .addItem('✉️ Soạn tin Follow-up (các dòng Accepted)', 'triggerFollowUp')
-    .addItem('🔍 Tìm thêm 25 Prospect mới ngay', 'triggerDiscover')
+    .addItem('🔍 Tìm thêm Prospect mới ngay (theo Config)', 'triggerDiscover')
     .addToUi();
 }
 

@@ -20,7 +20,10 @@ class Settings:
     sheet_id: str = ""
     gemini_model_discover: str = "gemini-3.5-flash-lite"
     gemini_model_followup: str = "gemini-3.6-flash"
-    gemini_request_delay_sec: float = 1.0
+    gemini_request_delay_sec: float = 0.5
+    enrich_workers: int = 4
+    sheets_batch_size: int = 10
+    tavily_compact_enrich: bool = True
     jina_api_key: str = ""
     jina_max_chars: int = 3500
     timezone: str = "Asia/Ho_Chi_Minh"
@@ -31,8 +34,16 @@ class Settings:
         if load_dotenv_file:
             load_dotenv(override=False)
 
-        raw_delay = os.getenv("GEMINI_REQUEST_DELAY_SEC", "1.0").strip()
+        raw_delay = os.getenv("GEMINI_REQUEST_DELAY_SEC", "0.5").strip()
         raw_max_chars = os.getenv("JINA_MAX_CHARS", "3500").strip()
+        raw_workers = os.getenv("ENRICH_WORKERS", "4").strip()
+        raw_batch_size = os.getenv("SHEETS_BATCH_SIZE", "10").strip()
+        raw_compact = os.getenv("TAVILY_COMPACT_ENRICH", "true").strip().lower()
+
+        workers = int(raw_workers) if raw_workers else 4
+        workers = max(1, min(workers, 8))
+        batch_size = int(raw_batch_size) if raw_batch_size else 10
+        batch_size = max(1, min(batch_size, 50))
 
         return cls(
             gemini_api_key=os.getenv("GEMINI_API_KEY", "").strip(),
@@ -50,7 +61,10 @@ class Settings:
                 "GEMINI_MODEL_FOLLOWUP", "gemini-3.6-flash"
             ).strip()
             or "gemini-3.6-flash",
-            gemini_request_delay_sec=float(raw_delay) if raw_delay else 1.0,
+            gemini_request_delay_sec=float(raw_delay) if raw_delay else 0.5,
+            enrich_workers=workers,
+            sheets_batch_size=batch_size,
+            tavily_compact_enrich=raw_compact not in {"false", "0", "no", "off"},
             jina_api_key=os.getenv("JINA_API_KEY", "").strip(),
             jina_max_chars=int(raw_max_chars) if raw_max_chars else 3500,
             timezone=os.getenv("TIMEZONE", "Asia/Ho_Chi_Minh").strip()
@@ -102,7 +116,7 @@ class Settings:
                 # Dry-run still needs API keys to fetch/analyze unless sheets aren't used,
                 # so keep the full check; only skip write operations.
                 pass
-        elif mode != "init-sheet":
+        elif mode not in {"init-sheet", "sync-config"}:
             raise ValueError(f"Unsupported mode: {mode}")
 
         missing = [name for name, value in required if not value]

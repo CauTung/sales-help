@@ -6,6 +6,7 @@ import argparse
 import logging
 import os
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -118,6 +119,45 @@ def run_init_sheet(sheets_client: SheetsClient) -> dict[str, Any]:
     return {"mode": "init-sheet", "status": "ok"}
 
 
+def run_sync_config(
+    sheets_client: SheetsClient, limit_override: int | None = None
+) -> dict[str, Any]:
+    """Non-destructively sync DAILY_LIMIT and missing starter queries into Config."""
+    target_limit = limit_override if limit_override is not None else 100
+    result = sheets_client.sync_config(target_daily_limit=target_limit)
+    logger.info("Synced Config tab: %s", result)
+    return {"mode": "sync-config", **result}
+
+
+def _flush_lead_batch(
+    sheets_client: SheetsClient,
+    pending_rows: list[tuple[str, Any, str]],
+    batch_size: int,
+    stats: dict[str, Any],
+    errors: list[str],
+) -> None:
+    """Flush accumulated lead rows to Google Sheets and update counters safely."""
+    if not pending_rows:
+        return
+    try:
+        if len(pending_rows) == 1 and batch_size == 1:
+            lead_id, report, created_at = pending_rows[0]
+            sheets_client.append_lead(
+                lead_id=lead_id,
+                report=report,
+                created_at=created_at,
+            )
+        else:
+            sheets_client.append_leads_batch(list(pending_rows))
+        stats["saved"] += len(pending_rows)
+    except Exception as exc:
+        stats["failed"] += len(pending_rows)
+        errors.append(f"SheetsBatch {type(exc).__name__}: {str(exc)[:180]}")
+        logger.exception("Failed flushing %d lead row(s) to Sheets", len(pending_rows))
+    finally:
+        pending_rows.clear()
+
+
 def run_discover(
     sheets_client: SheetsClient,
     search_client: SearchClient,
@@ -125,8 +165,10 @@ def run_discover(
     limit_override: int | None = None,
     dry_run: bool = False,
     timezone: str = "Asia/Ho_Chi_Minh",
+    enrich_workers: int = 4,
+    batch_size: int = 10,
 ) -> dict[str, Any]:
-    """Discover new LinkedIn prospects, analyze them, and append rows to Leads."""
+    """Discover new LinkedIn prospects, enrich in parallel, analyze, and batch-append to Leads."""
     daily_limit, queries = sheets_client.get_config()
     target_limit = limit_override if limit_override is not None else daily_limit
     provider_and_model = (
@@ -168,12 +210,14 @@ def run_discover(
     existing_lead_ids = sheets_client.get_existing_lead_ids()
 
     logger.info(
-        "Starting discovery: target=%d, queries=%d, existing=%d, blacklisted_urls=%d, blacklisted_domains=%d",
+        "Starting discovery: target=%d, queries=%d, existing=%d, blacklisted_urls=%d, blacklisted_domains=%d, enrich_workers=%d, batch_size=%d",
         target_limit,
         len(queries),
         len(existing_lead_ids),
         len(blacklisted_urls),
         len(blacklisted_domains),
+        enrich_workers,
+        batch_size,
     )
 
     candidates = search_client.xray_search_prospects(
@@ -194,19 +238,70 @@ def run_discover(
         "errors": errors,
     }
 
-    for idx, candidate in enumerate(candidates, start=1):
+    # Phase 1: Enrich candidates (in parallel when enrich_workers > 1)
+    enriched_candidates: list[tuple[dict[str, Any], dict[str, Any]]] = []
+    if len(candidates) > 1 and enrich_workers > 1:
+        max_workers = min(enrich_workers, len(candidates))
+        logger.info(
+            "Enriching %d candidate(s) with %d parallel worker(s)",
+            len(candidates),
+            max_workers,
+        )
+
+        def _enrich_one(
+            cand: dict[str, Any],
+        ) -> tuple[dict[str, Any], dict[str, Any] | None, Exception | None]:
+            try:
+                result = search_client.enrich_candidate(
+                    candidate=cand,
+                    blacklisted_domains=blacklisted_domains,
+                )
+                return cand, result, None
+            except Exception as exc:
+                return cand, None, exc
+
+        with ThreadPoolExecutor(max_workers=max_workers) as executor:
+            for idx, (cand, enriched, exc) in enumerate(
+                executor.map(_enrich_one, candidates), start=1
+            ):
+                li_url = cand.get("linkedin_url", "")
+                if exc is not None:
+                    stats["failed"] += 1
+                    errors.append(f"{type(exc).__name__}: {str(exc)[:180]}")
+                    logger.error("Failed enriching candidate %s: %s", li_url, exc)
+                elif enriched is None:
+                    stats["skipped_blacklist"] += 1
+                else:
+                    logger.debug("[%d/%d] Enriched %s", idx, len(candidates), li_url)
+                    enriched_candidates.append((cand, enriched))
+    else:
+        for idx, cand in enumerate(candidates, start=1):
+            li_url = cand.get("linkedin_url", "")
+            try:
+                logger.info("[%d/%d] Enriching %s", idx, len(candidates), li_url)
+                enriched = search_client.enrich_candidate(
+                    candidate=cand,
+                    blacklisted_domains=blacklisted_domains,
+                )
+                if enriched is None:
+                    stats["skipped_blacklist"] += 1
+                    continue
+                enriched_candidates.append((cand, enriched))
+            except Exception as exc:
+                stats["failed"] += 1
+                errors.append(f"{type(exc).__name__}: {str(exc)[:180]}")
+                logger.exception("Failed enriching candidate %s", li_url)
+
+    # Phase 2: Analyze with Gemini (paced) and batch-append to Google Sheets
+    effective_batch_size = max(1, batch_size)
+    pending_rows: list[tuple[str, Any, str]] = []
+    for idx, (candidate, enriched) in enumerate(enriched_candidates, start=1):
         li_url = candidate.get("linkedin_url", "")
         lead_id = candidate.get("lead_id", "")
         try:
-            logger.info("[%d/%d] Enriching %s", idx, len(candidates), li_url)
-            enriched = search_client.enrich_candidate(
-                candidate=candidate,
-                blacklisted_domains=blacklisted_domains,
+            logger.info(
+                "[%d/%d] Analyzing %s", idx, len(enriched_candidates), li_url
             )
-            if enriched is None:
-                stats["skipped_blacklist"] += 1
-                continue
-
             report = analyzer.analyze_prospect(enriched)
             if dry_run:
                 logger.info(
@@ -217,17 +312,30 @@ def run_discover(
                     report.full_name,
                     report.role_and_company,
                 )
+                stats["saved"] += 1
             else:
-                sheets_client.append_lead(
-                    lead_id=lead_id,
-                    report=report,
-                    created_at=now_str,
-                )
-            stats["saved"] += 1
+                pending_rows.append((lead_id, report, now_str))
+                if len(pending_rows) >= effective_batch_size:
+                    _flush_lead_batch(
+                        sheets_client,
+                        pending_rows,
+                        effective_batch_size,
+                        stats,
+                        errors,
+                    )
         except Exception as exc:
             stats["failed"] += 1
             errors.append(f"{type(exc).__name__}: {str(exc)[:180]}")
             logger.exception("Failed processing candidate %s", li_url)
+
+    if not dry_run and pending_rows:
+        _flush_lead_batch(
+            sheets_client,
+            pending_rows,
+            effective_batch_size,
+            stats,
+            errors,
+        )
 
     logger.info("Discovery summary: %s", stats)
     if not dry_run:
@@ -346,8 +454,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--mode",
         required=True,
-        choices=["discover", "followup", "init-sheet"],
-        help="Execution mode: discover new leads, draft follow-ups, or initialize sheet tabs.",
+        choices=["discover", "followup", "init-sheet", "sync-config"],
+        help="Execution mode: discover new leads, draft follow-ups, initialize sheet tabs, or sync Config.",
     )
     parser.add_argument(
         "--limit",
@@ -393,6 +501,10 @@ def main(argv: list[str] | None = None) -> int:
         run_init_sheet(sheets_client)
         return 0
 
+    if args.mode == "sync-config":
+        run_sync_config(sheets_client, limit_override=args.limit)
+        return 0
+
     search_provider = settings.resolve_search_provider(mode=args.mode)
     logger.info("Using search provider: %s", search_provider)
     search_client = SearchClient(
@@ -401,6 +513,7 @@ def main(argv: list[str] | None = None) -> int:
         provider=search_provider,
         jina_api_key=settings.jina_api_key,
         jina_max_chars=settings.jina_max_chars,
+        compact_enrich=settings.tavily_compact_enrich,
     )
     analyzer = ProspectAnalyzer(
         api_key=settings.gemini_api_key,
@@ -418,6 +531,8 @@ def main(argv: list[str] | None = None) -> int:
                 limit_override=args.limit,
                 dry_run=args.dry_run,
                 timezone=settings.timezone,
+                enrich_workers=settings.enrich_workers,
+                batch_size=settings.sheets_batch_size,
             )
             return 1 if stats["saved"] == 0 and stats["failed"] > 0 else 0
 
