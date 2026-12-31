@@ -12,6 +12,8 @@ from src.sheets import (
     CONFIG_TAB,
     LEADS_HEADERS,
     LEADS_TAB,
+    LOGS_HEADERS,
+    LOGS_TAB,
     SheetsClient,
     load_service_account_info,
     report_to_row,
@@ -174,3 +176,44 @@ def test_get_accepted_leads_and_update_followup_row() -> None:
         "J2": [["Hi Alex, congrats on the new store launch!"]],
         "K2": [["[Verified] New store launch."]],
     }
+
+
+def test_logs_headers_and_append_run_log() -> None:
+    assert len(LOGS_HEADERS) == 10
+    assert LOGS_HEADERS[0] == "Timestamp"
+    assert LOGS_HEADERS[2] == "Status"
+    assert LOGS_HEADERS[8] == "Error Summary"
+    assert LOGS_HEADERS[9] == "Run URL"
+
+    logs_ws = MagicMock()
+    logs_ws.row_values.return_value = []
+    spreadsheet = MagicMock()
+    spreadsheet.worksheet.side_effect = lambda name: logs_ws if name == LOGS_TAB else MagicMock()
+
+    client = SheetsClient(sheet_id="sheet-1", spreadsheet=spreadsheet)
+    long_error = "E" * 700
+    client.append_run_log(
+        timestamp="2026-12-31 15:50:00",
+        mode="discover",
+        status="PARTIAL",
+        trigger="workflow_dispatch",
+        provider_and_model="tavily / gemini-3.5-flash-lite",
+        processed=3,
+        succeeded=2,
+        failed=1,
+        error_summary=long_error,
+        run_url="https://github.com/example/repo/actions/runs/123",
+    )
+
+    logs_ws.update.assert_called_once_with(
+        range_name="A1:J1",
+        values=[LOGS_HEADERS],
+        value_input_option="RAW",
+    )
+    logs_ws.append_row.assert_called_once()
+    appended_row = logs_ws.append_row.call_args.args[0]
+    assert len(appended_row) == 10
+    assert appended_row[1] == "discover"
+    assert appended_row[2] == "PARTIAL"
+    assert len(appended_row[8]) == 500
+    assert logs_ws.append_row.call_args.kwargs["value_input_option"] == "RAW"

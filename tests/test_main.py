@@ -7,7 +7,12 @@ from unittest.mock import MagicMock
 import pytest
 
 from src.config import Settings
-from src.main import run_discover, run_followup
+from src.main import (
+    _compute_run_status,
+    _get_github_run_url,
+    run_discover,
+    run_followup,
+)
 from src.schemas import FollowUpDraft, ProspectReport
 
 
@@ -65,6 +70,14 @@ def test_run_discover_isolates_errors_and_respects_blacklist() -> None:
     assert stats["failed"] == 1
     assert stats["saved"] == 1
     sheets.append_lead.assert_called_once()
+    sheets.append_run_log.assert_called_once()
+    log_kwargs = sheets.append_run_log.call_args.kwargs
+    assert log_kwargs["mode"] == "discover"
+    assert log_kwargs["status"] == "PARTIAL"
+    assert log_kwargs["processed"] == 3
+    assert log_kwargs["succeeded"] == 1
+    assert log_kwargs["failed"] == 1
+    assert "RuntimeError: Simulated Gemini failure" in log_kwargs["error_summary"]
 
 
 def test_run_discover_dry_run_does_not_write_sheet() -> None:
@@ -90,6 +103,7 @@ def test_run_discover_dry_run_does_not_write_sheet() -> None:
     stats = run_discover(sheets, search, analyzer, dry_run=True)
     assert stats["saved"] == 1
     sheets.append_lead.assert_not_called()
+    sheets.append_run_log.assert_not_called()
 
 
 def test_run_followup_updates_rows_and_isolates_errors() -> None:
@@ -127,6 +141,26 @@ def test_run_followup_updates_rows_and_isolates_errors() -> None:
     assert stats["updated"] == 1
     sheets.update_followup_row.assert_called_once()
     assert sheets.update_followup_row.call_args.kwargs["row_number"] == 3
+    sheets.append_run_log.assert_called_once()
+    log_kwargs = sheets.append_run_log.call_args.kwargs
+    assert log_kwargs["mode"] == "followup"
+    assert log_kwargs["status"] == "PARTIAL"
+    assert "row 2 RuntimeError: Transient failure" in log_kwargs["error_summary"]
+
+
+def test_run_log_helpers(monkeypatch) -> None:
+    assert _compute_run_status(0, 0, 0) == "NO_WORK"
+    assert _compute_run_status(3, 3, 0) == "SUCCESS"
+    assert _compute_run_status(3, 1, 2) == "PARTIAL"
+    assert _compute_run_status(3, 0, 3) == "FAILED"
+
+    monkeypatch.delenv("GITHUB_RUN_ID", raising=False)
+    assert _get_github_run_url() == "local"
+
+    monkeypatch.setenv("GITHUB_SERVER_URL", "https://github.com")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "owner/repo")
+    monkeypatch.setenv("GITHUB_RUN_ID", "42")
+    assert _get_github_run_url() == "https://github.com/owner/repo/actions/runs/42"
 
 
 def test_settings_resolve_search_provider() -> None:

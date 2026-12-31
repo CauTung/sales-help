@@ -20,6 +20,20 @@ logger = logging.getLogger(__name__)
 LEADS_TAB = "Leads"
 CONFIG_TAB = "Config"
 BLACKLIST_TAB = "Blacklist"
+LOGS_TAB = "Logs"
+
+LOGS_HEADERS: list[str] = [
+    "Timestamp",
+    "Mode",
+    "Status",
+    "Trigger",
+    "Provider & Model",
+    "Processed",
+    "Succeeded",
+    "Failed",
+    "Error Summary",
+    "Run URL",
+]
 
 LEADS_HEADERS: list[str] = [
     "Lead ID",
@@ -171,10 +185,11 @@ class SheetsClient:
             return self.spreadsheet.add_worksheet(title=title, rows=rows, cols=cols)
 
     def init_sheet(self) -> None:
-        """Idempotently initialize Leads, Config, and Blacklist tabs with formatting."""
+        """Idempotently initialize Leads, Config, Blacklist, and Logs tabs with formatting."""
         leads_ws = self._get_or_create_worksheet(LEADS_TAB, rows=1000, cols=22)
         config_ws = self._get_or_create_worksheet(CONFIG_TAB, rows=100, cols=6)
         blacklist_ws = self._get_or_create_worksheet(BLACKLIST_TAB, rows=500, cols=4)
+        logs_ws = self._get_or_create_worksheet(LOGS_TAB, rows=1000, cols=len(LOGS_HEADERS))
 
         # Ensure Leads headers
         first_row = leads_ws.row_values(1)
@@ -198,6 +213,14 @@ class SheetsClient:
             blacklist_ws.update(
                 range_name="A1:C1",
                 values=[BLACKLIST_HEADERS],
+                value_input_option="RAW",
+            )
+
+        # Ensure Logs headers only if row 1 is empty
+        if not logs_ws.row_values(1):
+            logs_ws.update(
+                range_name="A1:J1",
+                values=[LOGS_HEADERS],
                 value_input_option="RAW",
             )
 
@@ -305,6 +328,81 @@ class SheetsClient:
                                 "ranges": [
                                     {
                                         "sheetId": leads_ws.id,
+                                        "startRowIndex": 1,
+                                        "endRowIndex": 1000,
+                                        "startColumnIndex": 2,
+                                        "endColumnIndex": 3,
+                                    }
+                                ],
+                                "booleanRule": {
+                                    "condition": {
+                                        "type": "TEXT_EQ",
+                                        "values": [{"userEnteredValue": label}],
+                                    },
+                                    "format": {"backgroundColor": bg_color},
+                                },
+                            },
+                        }
+                    }
+                )
+
+        # Freeze Row 1 and style headers on Logs
+        requests_body.extend(
+            [
+                {
+                    "updateSheetProperties": {
+                        "properties": {
+                            "sheetId": logs_ws.id,
+                            "gridProperties": {"frozenRowCount": 1},
+                        },
+                        "fields": "gridProperties.frozenRowCount",
+                    }
+                },
+                {
+                    "repeatCell": {
+                        "range": {
+                            "sheetId": logs_ws.id,
+                            "startRowIndex": 0,
+                            "endRowIndex": 1,
+                            "startColumnIndex": 0,
+                            "endColumnIndex": len(LOGS_HEADERS),
+                        },
+                        "cell": {
+                            "userEnteredFormat": {
+                                "textFormat": {"bold": True},
+                                "backgroundColor": {
+                                    "red": 0.91,
+                                    "green": 0.94,
+                                    "blue": 0.98,
+                                },
+                            }
+                        },
+                        "fields": "userEnteredFormat(textFormat,backgroundColor)",
+                    }
+                },
+            ]
+        )
+
+        # Add Status conditional formatting on Logs!C2:C1000 only if no rules exist yet
+        existing_logs_cf = sheet_meta_by_id.get(logs_ws.id, {}).get(
+            "conditionalFormats", []
+        )
+        if not existing_logs_cf:
+            log_status_colors = [
+                ("SUCCESS", {"red": 0.85, "green": 0.95, "blue": 0.85}),
+                ("PARTIAL", {"red": 1.0, "green": 0.95, "blue": 0.8}),
+                ("FAILED", {"red": 0.98, "green": 0.85, "blue": 0.85}),
+                ("NO_WORK", {"red": 0.92, "green": 0.92, "blue": 0.92}),
+            ]
+            for idx, (label, bg_color) in enumerate(log_status_colors):
+                requests_body.append(
+                    {
+                        "addConditionalFormatRule": {
+                            "index": idx,
+                            "rule": {
+                                "ranges": [
+                                    {
+                                        "sheetId": logs_ws.id,
                                         "startRowIndex": 1,
                                         "endRowIndex": 1000,
                                         "startColumnIndex": 2,
@@ -438,3 +536,40 @@ class SheetsClient:
             ],
             value_input_option="RAW",
         )
+
+    def append_run_log(
+        self,
+        timestamp: str,
+        mode: str,
+        status: str,
+        trigger: str,
+        provider_and_model: str,
+        processed: int,
+        succeeded: int,
+        failed: int,
+        error_summary: str = "",
+        run_url: str = "",
+    ) -> None:
+        """Append an execution summary row to the Logs tab (creating it if needed)."""
+        ws = self._get_or_create_worksheet(
+            LOGS_TAB, rows=1000, cols=len(LOGS_HEADERS)
+        )
+        if not ws.row_values(1):
+            ws.update(
+                range_name="A1:J1",
+                values=[LOGS_HEADERS],
+                value_input_option="RAW",
+            )
+        row = [
+            timestamp,
+            mode,
+            status,
+            trigger,
+            provider_and_model,
+            str(processed),
+            str(succeeded),
+            str(failed),
+            error_summary[:500],
+            run_url,
+        ]
+        ws.append_row(row, value_input_option="RAW")
