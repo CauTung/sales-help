@@ -131,6 +131,35 @@ def run_sync_config(
     return {"mode": "sync-config", **result}
 
 
+def run_fix_urls(
+    sheets_client: SheetsClient,
+    dry_run: bool = False,
+    timezone: str = "Asia/Ho_Chi_Minh",
+) -> dict[str, Any]:
+    """Re-normalize LinkedIn URLs in existing Leads rows (Col F and Col U)."""
+    result = sheets_client.fix_linkedin_urls(dry_run=dry_run)
+    logger.info("Fix URLs summary: %s", result)
+    if not dry_run:
+        _safe_append_run_log(
+            sheets_client,
+            timestamp=datetime.now(ZoneInfo(timezone)).strftime("%Y-%m-%d %H:%M:%S"),
+            mode="fix-urls",
+            status="SUCCESS" if result["fixed_rows"] > 0 else "NO_WORK",
+            trigger=_get_trigger_source(),
+            provider_and_model="none / none",
+            processed=result["scanned"],
+            succeeded=result["fixed_rows"],
+            failed=result["invalid_urls"],
+            error_summary=(
+                f"{result['invalid_urls']} invalid LinkedIn URL(s)"
+                if result["invalid_urls"]
+                else ""
+            ),
+            run_url=_get_github_run_url(),
+        )
+    return {"mode": "fix-urls", **result}
+
+
 def _flush_lead_batch(
     sheets_client: SheetsClient,
     pending_rows: list[tuple[str, Any, str]],
@@ -541,8 +570,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
             "init-sheet",
             "sync-config",
             "backfill-messages",
+            "fix-urls",
         ],
-        help="Execution mode: discover new leads, draft follow-ups, initialize sheet tabs, sync Config, or backfill Column T messages.",
+        help="Execution mode: discover new leads, draft follow-ups, initialize sheet tabs, sync Config, backfill Column T messages, or fix LinkedIn URLs.",
     )
     parser.add_argument(
         "--limit",
@@ -590,6 +620,14 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.mode == "sync-config":
         run_sync_config(sheets_client, limit_override=args.limit)
+        return 0
+
+    if args.mode == "fix-urls":
+        run_fix_urls(
+            sheets_client,
+            dry_run=args.dry_run,
+            timezone=settings.timezone,
+        )
         return 0
 
     if args.mode == "backfill-messages":

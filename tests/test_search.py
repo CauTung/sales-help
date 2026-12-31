@@ -11,6 +11,7 @@ from src.search import (
     SearchClient,
     compute_lead_id,
     extract_domain,
+    is_dead_linkedin_search_result,
     is_domain_blacklisted,
     normalize_linkedin_url,
     parse_linkedin_title,
@@ -31,6 +32,117 @@ def test_normalize_linkedin_url_rejects_non_profiles() -> None:
     assert normalize_linkedin_url("https://www.linkedin.com/jobs/view/123") is None
     assert normalize_linkedin_url("https://www.linkedin.com/in/alex-chen/overlay/photo") is None
     assert normalize_linkedin_url("https://example.com/in/alex-chen") is None
+
+
+def test_normalize_linkedin_url_percent_encoding_unicode_and_member_id() -> None:
+    # Lowercase percent-encoding is normalized to RFC 3986 uppercase hex
+    assert (
+        normalize_linkedin_url(
+            "https://www.linkedin.com/in/jo%c3%a3o-marcos-rodrigues-33a29016a"
+        )
+        == "https://www.linkedin.com/in/jo%C3%A3o-marcos-rodrigues-33a29016a"
+    )
+    # Uppercase accented UTF-8 percent-encoding is lowercased as Unicode then re-encoded uppercase
+    assert (
+        normalize_linkedin_url("https://www.linkedin.com/in/Jo%C3%83o-Marcos")
+        == "https://www.linkedin.com/in/jo%C3%A3o-marcos"
+    )
+    # Raw Unicode (NFC) and decomposed Unicode (NFD) converge to the same canonical URL
+    assert (
+        normalize_linkedin_url(
+            "https://www.linkedin.com/in/joão-marcos-rodrigues-33a29016a"
+        )
+        == "https://www.linkedin.com/in/jo%C3%A3o-marcos-rodrigues-33a29016a"
+    )
+    assert (
+        normalize_linkedin_url("https://www.linkedin.com/in/joa\u0303o-marcos")
+        == "https://www.linkedin.com/in/jo%C3%A3o-marcos"
+    )
+    # Double-encoded slug is unwrapped and re-encoded once
+    assert (
+        normalize_linkedin_url("https://www.linkedin.com/in/jo%25C3%25A3o-marcos")
+        == "https://www.linkedin.com/in/jo%C3%A3o-marcos"
+    )
+    # Case-sensitive LinkedIn member ID token keeps exact casing
+    assert (
+        normalize_linkedin_url(
+            "https://www.linkedin.com/in/ACoAAABcDeFgHiJkLmNoPqRsTuVwXyZ1234"
+        )
+        == "https://www.linkedin.com/in/ACoAAABcDeFgHiJkLmNoPqRsTuVwXyZ1234"
+    )
+
+
+def test_normalize_linkedin_url_rejects_malformed_and_reserved_slugs() -> None:
+    assert normalize_linkedin_url("https://www.linkedin.com/in/jo%c3") is None
+    assert normalize_linkedin_url("https://www.linkedin.com/in/bad%ZZslug") is None
+    assert normalize_linkedin_url("https://www.linkedin.com/in/john%20doe") is None
+    assert normalize_linkedin_url("https://www.linkedin.com/in/404") is None
+    assert normalize_linkedin_url("https://www.linkedin.com/in/unavailable") is None
+    assert normalize_linkedin_url("https://www.linkedin.com/in/dir") is None
+    assert normalize_linkedin_url("https://www.linkedin.com/in/pub") is None
+    assert normalize_linkedin_url("https://www.linkedin.com/in/ab") is None
+
+
+def test_is_dead_linkedin_search_result_and_xray_filters_them() -> None:
+    assert is_dead_linkedin_search_result("", "Some snippet") is True
+    assert is_dead_linkedin_search_result("404 Page Not Found | LinkedIn", "") is True
+    assert is_dead_linkedin_search_result("Page not found | LinkedIn", "") is True
+    assert is_dead_linkedin_search_result("Sign In | LinkedIn", "") is True
+    assert (
+        is_dead_linkedin_search_result(
+            "Alex Chen - CEO - BrandX | LinkedIn",
+            "This page doesn't exist. Check your URL or return to LinkedIn home.",
+        )
+        is True
+    )
+    assert (
+        is_dead_linkedin_search_result(
+            "Alex Chen - Head of eCommerce - BrandX | LinkedIn",
+            "Leads Shopify Plus growth in Australia.",
+        )
+        is False
+    )
+
+    session = MagicMock()
+    resp = MagicMock()
+    resp.status_code = 200
+    resp.raise_for_status.return_value = None
+    resp.json.return_value = {
+        "results": [
+            {
+                "title": "Page not found | LinkedIn",
+                "url": "https://www.linkedin.com/in/dead-profile-404",
+                "content": "This page doesn't exist.",
+            },
+            {
+                "title": "Sign In | LinkedIn",
+                "url": "https://www.linkedin.com/in/authwall-user",
+                "content": "Log in to view this profile.",
+            },
+            {
+                "title": "",
+                "url": "https://www.linkedin.com/in/empty-title-user",
+                "content": "No title available.",
+            },
+            {
+                "title": "Real Lead - Head of eCommerce - BrandAU | LinkedIn",
+                "url": "https://au.linkedin.com/in/real-lead",
+                "content": "Active profile.",
+            },
+        ]
+    }
+    session.post.return_value = resp
+
+    client = SearchClient(tavily_api_key="tvly-test", provider="tavily", session=session)
+    results = client.xray_search_prospects(
+        queries=[{"query": "Shopify AU", "market": "AU"}],
+        existing_lead_ids=set(),
+        blacklisted_urls=set(),
+        limit=10,
+    )
+    assert [r["linkedin_url"] for r in results] == [
+        "https://www.linkedin.com/in/real-lead"
+    ]
 
 
 def test_compute_lead_id_is_deterministic() -> None:

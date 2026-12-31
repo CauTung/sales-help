@@ -616,3 +616,60 @@ def test_get_leads_missing_suggested_message_and_update_cell() -> None:
         values=[["Hi Alex, would love to connect!"]],
         value_input_option="RAW",
     )
+
+
+def test_fix_linkedin_urls_updates_col_f_and_col_u_and_supports_dry_run() -> None:
+    leads_ws = MagicMock()
+    row_encoded = [""] * 22
+    row_encoded[0] = "id1"
+    row_encoded[5] = "https://www.linkedin.com/in/jo%c3%a3o-marcos-rodrigues-33a29016a"
+    row_encoded[20] = (
+        "https://www.linkedin.com/in/jo%c3%a3o-marcos-rodrigues-33a29016a\n"
+        "https://brandx.example.com"
+    )
+
+    row_clean = [""] * 22
+    row_clean[0] = "id2"
+    row_clean[5] = "https://www.linkedin.com/in/alex-chen"
+    row_clean[20] = "https://www.linkedin.com/in/alex-chen\nhttps://other.example.com"
+
+    row_invalid = [""] * 22
+    row_invalid[0] = "id3"
+    row_invalid[5] = "https://www.linkedin.com/in/bad%ZZslug"
+    row_invalid[20] = "https://brandy.example.com"
+
+    leads_ws.get_all_values.return_value = [
+        LEADS_HEADERS,
+        row_encoded,
+        row_clean,
+        row_invalid,
+    ]
+    spreadsheet = MagicMock()
+    spreadsheet.worksheet.side_effect = lambda name: (
+        leads_ws if name == LEADS_TAB else MagicMock()
+    )
+
+    client = SheetsClient(sheet_id="sheet-1", spreadsheet=spreadsheet)
+
+    # Dry run does not write
+    dry_result = client.fix_linkedin_urls(dry_run=True)
+    assert dry_result == {
+        "scanned": 3,
+        "fixed_rows": 1,
+        "updated_cells": 2,
+        "invalid_urls": 1,
+    }
+    leads_ws.batch_update.assert_not_called()
+
+    # Live run batch updates only changed cells with RAW
+    live_result = client.fix_linkedin_urls(dry_run=False)
+    assert live_result == dry_result
+    leads_ws.batch_update.assert_called_once()
+    args, kwargs = leads_ws.batch_update.call_args
+    assert kwargs["value_input_option"] == "RAW"
+    updates = {item["range"]: item["values"] for item in args[0]}
+    expected_url = "https://www.linkedin.com/in/jo%C3%A3o-marcos-rodrigues-33a29016a"
+    assert updates == {
+        "F2": [[expected_url]],
+        "U2": [[f"{expected_url}\nhttps://brandx.example.com"]],
+    }

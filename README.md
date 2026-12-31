@@ -64,6 +64,12 @@ Bổ sung tin nhắn đề xuất ở cột `T` (`9. Suggested LinkedIn Message`
 .venv/bin/python src/main.py --mode backfill-messages
 ```
 
+Sửa lại định dạng LinkedIn URL (cột `F` và cột `U`) cho các dòng cũ bị lowercase percent-encoding (không tốn API credit):
+
+```bash
+.venv/bin/python src/main.py --mode fix-urls
+```
+
 Chạy test discovery 5 lead đầu:
 
 ```bash

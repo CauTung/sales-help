@@ -12,6 +12,7 @@ from src.main import (
     _get_github_run_url,
     run_backfill_messages,
     run_discover,
+    run_fix_urls,
     run_followup,
 )
 from src.schemas import FollowUpDraft, ProspectReport, SuggestedMessageDraft
@@ -310,3 +311,45 @@ def test_settings_require_for_mode_backfill_messages() -> None:
     )
     with pytest.raises(ValueError, match="GEMINI_API_KEY"):
         missing_gemini.require_for_mode("backfill-messages")
+
+
+def test_run_fix_urls_and_settings_requirement() -> None:
+    minimal_settings = Settings(
+        google_sa_json="{}",
+        sheet_id="s1",
+    )
+    # Neither GEMINI_API_KEY nor search API key is required for fix-urls
+    minimal_settings.require_for_mode("fix-urls")
+
+    sheets = MagicMock()
+    sheets.fix_linkedin_urls.return_value = {
+        "scanned": 10,
+        "fixed_rows": 2,
+        "updated_cells": 4,
+        "invalid_urls": 1,
+    }
+
+    result = run_fix_urls(sheets, dry_run=False)
+    assert result == {
+        "mode": "fix-urls",
+        "scanned": 10,
+        "fixed_rows": 2,
+        "updated_cells": 4,
+        "invalid_urls": 1,
+    }
+    sheets.fix_linkedin_urls.assert_called_once_with(dry_run=False)
+    sheets.append_run_log.assert_called_once()
+    log_kwargs = sheets.append_run_log.call_args.kwargs
+    assert log_kwargs["mode"] == "fix-urls"
+    assert log_kwargs["status"] == "SUCCESS"
+    assert log_kwargs["provider_and_model"] == "none / none"
+    assert log_kwargs["processed"] == 10
+    assert log_kwargs["succeeded"] == 2
+    assert log_kwargs["failed"] == 1
+    assert log_kwargs["error_summary"] == "1 invalid LinkedIn URL(s)"
+
+    # Dry run does not write to Logs tab
+    sheets.reset_mock()
+    run_fix_urls(sheets, dry_run=True)
+    sheets.fix_linkedin_urls.assert_called_once_with(dry_run=True)
+    sheets.append_run_log.assert_not_called()

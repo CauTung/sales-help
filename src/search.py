@@ -7,8 +7,9 @@ import logging
 import re
 import threading
 import time
+import unicodedata
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import quote, unquote, urlparse
 
 import requests
 
@@ -37,6 +38,73 @@ TAVILY_COMPANY_EXCLUDE_DOMAINS: list[str] = [
 LINKEDIN_PROFILE_RE = re.compile(
     r"^https?://(?:[a-z]{2,3}\.)?linkedin\.com/in/([^/?#]+)(?:/([a-z]{2}(?:-[a-z]{2})?))?/?$",
     re.IGNORECASE,
+)
+
+# LinkedIn member-token URLs (/in/ACoAA...) are case-sensitive; lowercasing causes 404.
+_LINKEDIN_MEMBER_ID_RE = re.compile(r"^ACoAA[A-Za-z0-9_-]{20,}$")
+_INVALID_PERCENT_RE = re.compile(r"%(?![0-9A-Fa-f]{2})")
+_INVALID_LINKEDIN_SLUGS = frozenset(
+    {
+        "404",
+        "unavailable",
+        "null",
+        "undefined",
+        "none",
+        "dir",
+        "pub",
+        "feed",
+        "login",
+        "signup",
+        "signin",
+        "authwall",
+        "checkpoint",
+        "mynetwork",
+        "jobs",
+        "company",
+        "school",
+        "profile",
+        "in",
+    }
+)
+_DEAD_LINKEDIN_TITLE_MARKERS = (
+    "page not found",
+    "profile not found",
+    "this page doesn't exist",
+    "this page doesn’t exist",
+    "sign in",
+    "sign up",
+    "join linkedin",
+    "log in or sign up",
+    "linkedin login",
+    "authwall",
+    "security verification",
+)
+_DEAD_LINKEDIN_SNIPPET_MARKERS = (
+    "this page doesn't exist",
+    "this page doesn’t exist",
+    "page not found",
+    "profile not found",
+    "this profile is not available",
+    "profile is not available",
+    "the profile you are looking for",
+    "we couldn't find the page",
+    "we couldn’t find the page",
+    "check your url or return to linkedin home",
+)
+_INVALID_FULL_NAMES = frozenset(
+    {
+        "linkedin",
+        "sign in",
+        "sign up",
+        "join linkedin",
+        "page not found",
+        "profile not found",
+        "404",
+        "profiles",
+        "directory",
+        "member",
+        "error 404",
+    }
 )
 
 EXCLUDED_COMPANY_DOMAINS = frozenset(
@@ -94,8 +162,8 @@ def normalize_linkedin_url(url: str) -> str | None:
     if len(parts) < 2 or parts[0].lower() != "in":
         return None
 
-    slug = parts[1].strip().lower()
-    if not slug:
+    raw_slug = parts[1].strip()
+    if not raw_slug:
         return None
 
     # Allow /in/<slug> or /in/<slug>/<locale> (e.g. /en, /en-us); reject sub-pages like /overlay/
@@ -104,7 +172,66 @@ def normalize_linkedin_url(url: str) -> str | None:
         if not re.fullmatch(r"[a-z]{2}(?:-[a-z]{2})?", maybe_locale):
             return None
 
+    if _LINKEDIN_MEMBER_ID_RE.fullmatch(raw_slug):
+        slug = raw_slug
+    else:
+        if _INVALID_PERCENT_RE.search(raw_slug):
+            return None
+
+        decoded = raw_slug
+        for _ in range(2):
+            if "%" not in decoded:
+                break
+            if _INVALID_PERCENT_RE.search(decoded):
+                return None
+            try:
+                unquoted = unquote(decoded, errors="strict")
+            except UnicodeDecodeError:
+                return None
+            if unquoted == decoded:
+                break
+            decoded = unquoted
+
+        decoded = unicodedata.normalize("NFC", decoded).strip()
+        if len(decoded) < 3 or decoded.lower() in _INVALID_LINKEDIN_SLUGS:
+            return None
+        if ".." in decoded or all(ch in "-._~" for ch in decoded):
+            return None
+        if any(
+            ch.isspace()
+            or unicodedata.category(ch).startswith("C")
+            or not (
+                unicodedata.category(ch).startswith(("L", "N", "M"))
+                or ch in "-._~"
+            )
+            for ch in decoded
+        ):
+            return None
+
+        slug = quote(decoded.lower(), safe="-._~")
+
     return f"https://www.linkedin.com/in/{slug}"
+
+
+def is_dead_linkedin_search_result(title: str, snippet: str) -> bool:
+    """Return True when a search result looks like a 404, authwall, or placeholder page."""
+    title_low = (title or "").strip().lower()
+    snippet_low = (snippet or "").strip().lower()
+
+    if not title_low:
+        return True
+    if re.search(r"\b404\b", title_low):
+        return True
+    if any(marker in title_low for marker in _DEAD_LINKEDIN_TITLE_MARKERS):
+        return True
+    if any(marker in snippet_low for marker in _DEAD_LINKEDIN_SNIPPET_MARKERS):
+        return True
+
+    full_name, _, _ = parse_linkedin_title(title)
+    if not full_name or full_name.strip().lower() in _INVALID_FULL_NAMES:
+        return True
+
+    return False
 
 
 def compute_lead_id(linkedin_url: str) -> str:
@@ -497,13 +624,21 @@ class SearchClient:
                     if norm_url in norm_blacklisted_urls:
                         continue
 
+                    title = str(item.get("title", "")).strip()
+                    snippet = str(item.get("snippet", "")).strip()
+                    if is_dead_linkedin_search_result(title, snippet):
+                        logger.debug(
+                            "Skipping dead/placeholder LinkedIn result %s (%r)",
+                            norm_url,
+                            title,
+                        )
+                        continue
+
                     lead_id = compute_lead_id(norm_url)
                     if lead_id in seen_ids:
                         continue
                     seen_ids.add(lead_id)
 
-                    title = str(item.get("title", "")).strip()
-                    snippet = str(item.get("snippet", "")).strip()
                     full_name, role_hint, company_hint = parse_linkedin_title(title)
 
                     candidates.append(

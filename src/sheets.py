@@ -1868,6 +1868,66 @@ class SheetsClient:
             value_input_option="RAW",
         )
 
+    def fix_linkedin_urls(self, dry_run: bool = False) -> dict[str, int]:
+        """Re-normalize LinkedIn URLs in Col F and Col U across existing Leads rows."""
+        ws = self.spreadsheet.worksheet(LEADS_TAB)
+        rows = ws.get_all_values()
+
+        scanned = 0
+        fixed_rows = 0
+        invalid_urls = 0
+        updates: list[dict[str, Any]] = []
+
+        for row_number, row in enumerate(rows[1:], start=2):
+            padded = row + [""] * max(0, len(LEADS_HEADERS) - len(row))
+            raw_url = padded[5].strip()
+            raw_sources = padded[20]
+            if not raw_url and not raw_sources.strip():
+                continue
+
+            scanned += 1
+            row_changed = False
+
+            if raw_url:
+                norm_url = normalize_linkedin_url(raw_url)
+                if norm_url is None:
+                    invalid_urls += 1
+                    logger.warning(
+                        "Row %d has invalid LinkedIn URL: %r", row_number, raw_url
+                    )
+                elif norm_url != raw_url:
+                    updates.append({"range": f"F{row_number}", "values": [[norm_url]]})
+                    row_changed = True
+
+            if raw_sources.strip():
+                source_lines = raw_sources.splitlines()
+                new_lines = [
+                    (normalize_linkedin_url(line) or line)
+                    if "linkedin.com/in/" in line.lower()
+                    else line
+                    for line in source_lines
+                ]
+                new_sources = "\n".join(new_lines)
+                if new_sources != raw_sources:
+                    updates.append(
+                        {"range": f"U{row_number}", "values": [[new_sources]]}
+                    )
+                    row_changed = True
+
+            if row_changed:
+                fixed_rows += 1
+
+        if not dry_run and updates:
+            for i in range(0, len(updates), 200):
+                ws.batch_update(updates[i : i + 200], value_input_option="RAW")
+
+        return {
+            "scanned": scanned,
+            "fixed_rows": fixed_rows,
+            "updated_cells": len(updates),
+            "invalid_urls": invalid_urls,
+        }
+
     def append_run_log(
         self,
         timestamp: str,

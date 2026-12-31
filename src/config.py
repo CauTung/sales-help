@@ -116,7 +116,7 @@ class Settings:
                 # Dry-run still needs API keys to fetch/analyze unless sheets aren't used,
                 # so keep the full check; only skip write operations.
                 pass
-        elif mode not in {"init-sheet", "sync-config"}:
+        elif mode not in {"init-sheet", "sync-config", "fix-urls"}:
             raise ValueError(f"Unsupported mode: {mode}")
 
         missing = [name for name, value in required if not value]
