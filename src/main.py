@@ -115,7 +115,9 @@ def _safe_append_run_log(
 def run_init_sheet(sheets_client: SheetsClient) -> dict[str, Any]:
     """Initialize spreadsheet tabs, headers, validations, and formatting."""
     sheets_client.init_sheet()
-    logger.info("Initialized Leads, Config, Blacklist, and Logs tabs successfully.")
+    logger.info(
+        "Initialized Hướng dẫn, Leads, Config, Blacklist, and Logs tabs successfully."
+    )
     return {"mode": "init-sheet", "status": "ok"}
 
 

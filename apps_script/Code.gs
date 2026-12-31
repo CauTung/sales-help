@@ -15,7 +15,19 @@ function onOpen() {
     .createMenu('🤖 WGT LinkedIn')
     .addItem('✉️ Soạn tin Follow-up (các dòng Accepted)', 'triggerFollowUp')
     .addItem('🔍 Tìm thêm Prospect mới ngay (theo Config)', 'triggerDiscover')
+    .addSeparator()
+    .addItem('📖 Mở tab Hướng dẫn', 'openGuideTab')
     .addToUi();
+}
+
+function openGuideTab() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getSheetByName('Hướng dẫn');
+  if (sheet) {
+    ss.setActiveSheet(sheet);
+  } else {
+    SpreadsheetApp.getUi().alert('⚠️ Không tìm thấy tab "Hướng dẫn". Hãy chạy init-sheet để khởi tạo.');
+  }
 }
 
 function triggerFollowUp() {

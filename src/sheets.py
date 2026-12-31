@@ -21,6 +21,182 @@ LEADS_TAB = "Leads"
 CONFIG_TAB = "Config"
 BLACKLIST_TAB = "Blacklist"
 LOGS_TAB = "Logs"
+GUIDE_TAB = "Hướng dẫn"
+
+GUIDE_ROWS: list[list[str]] = [
+    ["🤖 HƯỚNG DẪN SỬ DỤNG — LINKEDIN B2B PROSPECTING CRM", "", "", "", ""],
+    [
+        "An toàn tuyệt đối: Hệ thống tìm lead công khai & cập nhật trực tiếp trên Google Sheets — KHÔNG đăng nhập và KHÔNG đụng vào tài khoản LinkedIn của bạn.",
+        "",
+        "",
+        "",
+        "",
+    ],
+    ["", "", "", "", ""],
+    ["📊 TỔNG QUAN PIPELINE HIỆN TẠI (Tự động cập nhật từ tab Leads)", "", "", "", ""],
+    [
+        "Tổng số Lead",
+        "🆕 Mới (Chờ lọc)",
+        "⭐ Ưu tiên HIGH (New)",
+        "⏳ Chờ AI viết tin (Accepted)",
+        "✉️ Sẵn sàng gửi (Ready)",
+    ],
+    [
+        "=COUNTA(Leads!E2:E)",
+        '=COUNTIF(Leads!B2:B,"New")',
+        '=COUNTIFS(Leads!B2:B,"New",Leads!C2:C,"HIGH")',
+        '=COUNTIF(Leads!B2:B,"Accepted")',
+        '=COUNTIF(Leads!B2:B,"Ready to Message")',
+    ],
+    ["", "", "", "", ""],
+    ["🚀 QUY TRÌNH 4 BƯỚC HÀNG NGÀY (Làm việc chính tại tab Leads)", "", "", "", ""],
+    [
+        "Bước",
+        "Việc bạn cần làm",
+        "Cột cần xem",
+        "Đổi cột Status (B) thành",
+        "Hệ thống tự làm tiếp",
+    ],
+    [
+        "Bước 1\nLọc Lead ngon",
+        "Mở tab Leads → bấm lọc Status = New (ưu tiên Priority = HIGH). Đọc nhanh góc tiếp cận để chọn khách phù hợp.",
+        "E (Tên), F (LinkedIn), G (Chức vụ & Cty), I (Quick Angle)",
+        "Skip (nếu không phù hợp)\nhoặc giữ nguyên New",
+        "Bot tự tìm thêm lead mới lúc 06:30 & 13:30 hằng ngày (theo Config).",
+    ],
+    [
+        "Bước 2\nGửi kết nối",
+        "Mở link LinkedIn (cột F) để gửi lời mời kết nối. Nếu nick đang bị khóa reachout, vẫn cứ lọc sẵn Bước 1 cho tuần sau.",
+        "F (LinkedIn URL), I (WGT Quick Angle)",
+        "Connect Sent",
+        "Lưu trạng thái để khỏi gửi trùng người đã reachout.",
+    ],
+    [
+        "Bước 3\nKhách đồng ý",
+        "Ngay khi thấy khách chấp nhận lời mời kết nối trên LinkedIn, quay lại Sheet đổi trạng thái dòng đó.",
+        "E (Full Name), B (Status)",
+        "Accepted\n(công tắc gọi AI)",
+        "Bot quét hoạt động mới & tự soạn tin nhắn (mỗi 2 tiếng, hoặc bấm menu chạy ngay).",
+    ],
+    [
+        "Bước 4\nGửi Follow-up",
+        "Khi Status tự chuyển sang Ready to Message, copy tin ở cột J, chỉnh nhẹ cho tự nhiên rồi gửi trên LinkedIn.",
+        "J (Suggested Follow-up), K (Latest Activity)",
+        "Messaged",
+        "Hoàn tất vòng đời lead; có thể theo dõi tổng quan ngay trên tab này.",
+    ],
+    ["", "", "", "", ""],
+    ["🏷️ Ý NGHĨA 6 TRẠNG THÁI (STATUS) TRÊN TAB LEADS", "", "", "", ""],
+    ["Status", "Ai cập nhật?", "Ý nghĩa", "Hành động tiếp theo", "Ghi chú"],
+    [
+        "New",
+        "Bot tự gắn",
+        "Lead mới được tìm thấy, chưa xử lý.",
+        "Lọc xem phù hợp → gửi Connect hoặc chuyển Skip.",
+        "Ưu tiên xử lý nhóm HIGH trước.",
+    ],
+    [
+        "Connect Sent",
+        "Sales",
+        "Đã gửi lời mời kết nối trên LinkedIn.",
+        "Chờ khách đồng ý rồi đổi sang Accepted.",
+        "Đừng để sót bước đổi sang Accepted.",
+    ],
+    [
+        "Accepted",
+        "Sales",
+        "Khách đã đồng ý kết nối — chờ AI soạn tin.",
+        "Đợi bot chạy (mỗi 2h) hoặc bấm menu Soạn tin Follow-up.",
+        "Chỉ các dòng có cột J trống mới được AI soạn.",
+    ],
+    [
+        "Ready to Message",
+        "Bot tự gắn",
+        "AI đã soạn xong tin nhắn nháp ở cột J.",
+        "Copy tin cột J, cá nhân hóa nhẹ rồi gửi khách.",
+        "Đọc thêm cột K để nắm tin mới nhất của khách.",
+    ],
+    [
+        "Messaged",
+        "Sales",
+        "Đã gửi tin nhắn follow-up cho khách.",
+        "Chăm sóc hội thoại trực tiếp trên LinkedIn.",
+        "Đã hoàn tất luồng tự động trong Sheet.",
+    ],
+    [
+        "Skip",
+        "Sales",
+        "Lead không phù hợp / không muốn tiếp cận.",
+        "Bỏ qua — không cần làm gì thêm.",
+        "Giữ dòng lại để bot không tìm trùng lại.",
+    ],
+    ["", "", "", "", ""],
+    ["💡 MẸO DÙNG NHANH & CÁC TAB PHỤ", "", "", "", ""],
+    ["Mục", "Vị trí / Thao tác", "Công dụng", "Lưu ý quan trọng", "Tần suất dùng"],
+    [
+        "Mở rộng báo cáo sâu",
+        "Tab Leads → bấm dấu (+) phía trên cột U",
+        "Mở ra / thu gọn 9 cột phân tích chi tiết L → T (Profile, Company, Angle sâu, Sources).",
+        "Mặc định thu gọn cho dễ nhìn trên laptop; chỉ mở khi cần đọc kỹ 1 lead.",
+        "Khi soi lead kỹ",
+    ],
+    [
+        "Chạy bot thủ công",
+        "Menu 🤖 WGT LinkedIn trên thanh công cụ",
+        "Bấm 'Soạn tin Follow-up' hoặc 'Tìm thêm Prospect mới ngay' (đợi 2–5 phút).",
+        "Lần đầu bấm, Google hỏi cấp quyền 1 lần: Continue → Advanced → Go to ... → Allow.",
+        "Khi cần chạy gấp",
+    ],
+    [
+        "Tab Config",
+        "Tab màu cam (Config)",
+        "Chỉnh DAILY_LIMIT (số lead/ngày) và bật/tắt checkbox các dòng QUERY tìm kiếm.",
+        "Không xóa tên cột hoặc đổi chữ DAILY_LIMIT / QUERY ở cột A.",
+        "Hàng tuần",
+    ],
+    [
+        "Tab Blacklist",
+        "Tab màu đỏ (Blacklist)",
+        "Dán link LinkedIn hoặc domain công ty đối thủ/khách cũ để bot tự loại bỏ.",
+        "Chọn đúng cột Type: linkedin hoặc domain để lọc chính xác.",
+        "Khi gặp đối thủ",
+    ],
+    [
+        "Tab Logs",
+        "Tab màu xám (Logs)",
+        "Lịch sử chạy tự động & lỗi (nếu có) kèm link GitHub Actions.",
+        "Chỉ cần mở kiểm tra nếu bấm nút menu mà đợi lâu chưa thấy dữ liệu.",
+        "Khi cần kiểm tra lỗi",
+    ],
+]
+
+LEADS_HEADER_NOTES: dict[int, str] = {
+    1: "Trạng thái lead: New → Connect Sent → Accepted (bot sẽ tự soạn tin) → Ready to Message → Messaged / Skip.",
+    2: "Mức độ ưu tiên do AI chấm: HIGH (nên ưu tiên trước), MEDIUM, LOW.",
+    3: "Phân nhóm khách hàng: Client (thương hiệu eCommerce) hoặc Partner (Agency).",
+    4: "Họ tên prospect (đã cố định cùng cột B–E để dễ cuộn ngang).",
+    5: "Đường dẫn hồ sơ LinkedIn — bấm vào để mở trang cá nhân.",
+    6: "Chức danh và tên công ty hiện tại.",
+    7: "Thị trường mục tiêu: AU (Úc), US (Mỹ), CA (Canada).",
+    8: "Gợi ý góc tiếp cận ngắn gọn nhất để gửi lời mời kết nối.",
+    9: "Tin nhắn follow-up do AI tự viết sau khi bạn đổi Status sang Accepted.",
+    10: "Tóm tắt hoạt động mới nhất của khách sau khi kết nối (hỗ trợ viết tin).",
+    20: "Ngày giờ bot thêm lead vào bảng.",
+}
+
+CONFIG_HEADER_NOTES: dict[int, str] = {
+    0: "Loại cấu hình: giữ nguyên DAILY_LIMIT hoặc QUERY.",
+    1: "Số lead tối đa/ngày (với DAILY_LIMIT) hoặc từ khóa tìm kiếm (với QUERY).",
+    2: "Tick để bật, bỏ tick để tạm tắt từ khóa.",
+    3: "Thị trường mục tiêu: AU, US hoặc CA.",
+    4: "Ghi chú ngắn để dễ quản lý nhóm khách.",
+}
+
+BLACKLIST_HEADER_NOTES: dict[int, str] = {
+    0: "Dán link LinkedIn cá nhân hoặc tên miền công ty (ví dụ: example.com).",
+    1: "Chọn 'linkedin' nếu là link hồ sơ, hoặc 'domain' nếu là website công ty.",
+    2: "Lý do chặn (đối thủ, khách hàng cũ, người quen...).",
+}
 
 LOGS_HEADERS: list[str] = [
     "Timestamp",
@@ -272,11 +448,22 @@ class SheetsClient:
             return self.spreadsheet.add_worksheet(title=title, rows=rows, cols=cols)
 
     def init_sheet(self) -> None:
-        """Idempotently initialize Leads, Config, Blacklist, and Logs tabs with formatting."""
+        """Idempotently initialize Hướng dẫn, Leads, Config, Blacklist, and Logs tabs."""
+        guide_ws = self._get_or_create_worksheet(GUIDE_TAB, rows=45, cols=6)
         leads_ws = self._get_or_create_worksheet(LEADS_TAB, rows=1000, cols=22)
         config_ws = self._get_or_create_worksheet(CONFIG_TAB, rows=100, cols=6)
         blacklist_ws = self._get_or_create_worksheet(BLACKLIST_TAB, rows=500, cols=4)
-        logs_ws = self._get_or_create_worksheet(LOGS_TAB, rows=1000, cols=len(LOGS_HEADERS))
+        logs_ws = self._get_or_create_worksheet(
+            LOGS_TAB, rows=1000, cols=len(LOGS_HEADERS)
+        )
+
+        # Always refresh the Guide tab content so formulas & instructions stay current
+        guide_ws.clear()
+        guide_ws.update(
+            range_name=f"A1:E{len(GUIDE_ROWS)}",
+            values=GUIDE_ROWS,
+            value_input_option="USER_ENTERED",
+        )
 
         # Ensure Leads headers
         first_row = leads_ws.row_values(1)
@@ -337,59 +524,128 @@ class SheetsClient:
                 "endColumnIndex": c1,
             }
 
+        def _existing_cf_cols(meta: dict[str, Any]) -> set[int]:
+            cols: set[int] = set()
+            for cf in meta.get("conditionalFormats", []):
+                if not isinstance(cf, dict):
+                    continue
+                for rng in cf.get("ranges", []):
+                    if not isinstance(rng, dict):
+                        continue
+                    c0 = rng.get("startColumnIndex")
+                    c1 = rng.get("endColumnIndex")
+                    if isinstance(c0, int) and isinstance(c1, int) and c1 == c0 + 1:
+                        cols.add(c0)
+            return cols
+
+        def _has_col_group(meta: dict[str, Any], start_idx: int, end_idx: int) -> bool:
+            for grp in meta.get("columnGroups", []):
+                if not isinstance(grp, dict):
+                    continue
+                rng = grp.get("range", {})
+                if (
+                    rng.get("startIndex") == start_idx
+                    and rng.get("endIndex") == end_idx
+                ):
+                    return True
+            return False
+
+        def _append_header_notes(
+            sheet_id: int, notes_by_col: dict[int, str]
+        ) -> None:
+            for col_idx, note_text in notes_by_col.items():
+                requests_body.append(
+                    {
+                        "updateCells": {
+                            "range": _grid_range(sheet_id, 0, 1, col_idx, col_idx + 1),
+                            "rows": [{"values": [{"note": note_text}]}],
+                            "fields": "note",
+                        }
+                    }
+                )
+
+        navy_dark = _hex_rgb("#0F172A")
         navy = _hex_rgb("#1E293B")
+        teal = _hex_rgb("#0F766E")
+        teal_soft = _hex_rgb("#F0FDFA")
+        teal_text = _hex_rgb("#115E59")
+        slate = _hex_rgb("#475569")
+        section_bg = _hex_rgb("#E2E8F0")
+        link_blue = _hex_rgb("#1D4ED8")
         white = _hex_rgb("#FFFFFF")
         stripe = _hex_rgb("#F8FAFC")
         text_dark = _hex_rgb("#0F172A")
         text_muted = _hex_rgb("#64748B")
         text_sources = _hex_rgb("#334155")
         border_soft = {"style": "SOLID", "color": _hex_rgb("#E2E8F0")}
-        border_head = {"style": "SOLID_MEDIUM", "color": _hex_rgb("#0F172A")}
+        border_head = {"style": "SOLID_MEDIUM", "color": navy_dark}
 
         requests_body: list[dict[str, Any]] = [
-            # Freeze Row 1 and Cols A:G on Leads
+            # Tab order, visibility, colors, and freeze panes
+            {
+                "updateSheetProperties": {
+                    "properties": {
+                        "sheetId": guide_ws.id,
+                        "index": 0,
+                        "hidden": False,
+                        "tabColorStyle": {"rgbColor": teal},
+                        "gridProperties": {
+                            "hideGridlines": True,
+                            "frozenRowCount": 0,
+                        },
+                    },
+                    "fields": "index,hidden,tabColorStyle,gridProperties.hideGridlines,gridProperties.frozenRowCount",
+                }
+            },
             {
                 "updateSheetProperties": {
                     "properties": {
                         "sheetId": leads_ws.id,
+                        "index": 1,
+                        "tabColorStyle": {"rgbColor": _hex_rgb("#2563EB")},
                         "gridProperties": {
                             "frozenRowCount": 1,
-                            "frozenColumnCount": 7,
+                            "frozenColumnCount": 5,
                         },
                     },
-                    "fields": "gridProperties.frozenRowCount,gridProperties.frozenColumnCount",
+                    "fields": "index,tabColorStyle,gridProperties.frozenRowCount,gridProperties.frozenColumnCount",
                 }
             },
-            # Freeze Row 1 on Config, Blacklist, and Logs (ensure Logs is visible)
             {
                 "updateSheetProperties": {
                     "properties": {
                         "sheetId": config_ws.id,
+                        "index": 2,
+                        "tabColorStyle": {"rgbColor": _hex_rgb("#D97706")},
                         "gridProperties": {"frozenRowCount": 1},
                     },
-                    "fields": "gridProperties.frozenRowCount",
+                    "fields": "index,tabColorStyle,gridProperties.frozenRowCount",
                 }
             },
             {
                 "updateSheetProperties": {
                     "properties": {
                         "sheetId": blacklist_ws.id,
+                        "index": 3,
+                        "tabColorStyle": {"rgbColor": _hex_rgb("#DC2626")},
                         "gridProperties": {"frozenRowCount": 1},
                     },
-                    "fields": "gridProperties.frozenRowCount",
+                    "fields": "index,tabColorStyle,gridProperties.frozenRowCount",
                 }
             },
             {
                 "updateSheetProperties": {
                     "properties": {
                         "sheetId": logs_ws.id,
+                        "index": 4,
                         "hidden": False,
+                        "tabColorStyle": {"rgbColor": text_muted},
                         "gridProperties": {"frozenRowCount": 1},
                     },
-                    "fields": "hidden,gridProperties.frozenRowCount",
+                    "fields": "index,hidden,tabColorStyle,gridProperties.frozenRowCount",
                 }
             },
-            # Status dropdown on B2:B1000
+            # Status dropdown on Leads!B2:B1000
             {
                 "setDataValidation": {
                     "range": _grid_range(leads_ws.id, 1, 1000, 1, 2),
@@ -411,6 +667,40 @@ class SheetsClient:
                     "range": _grid_range(config_ws.id, 1, 100, 2, 3),
                     "rule": {
                         "condition": {"type": "BOOLEAN"},
+                        "showCustomUi": True,
+                        "strict": False,
+                    },
+                }
+            },
+            # Market dropdown on Config!D2:D100
+            {
+                "setDataValidation": {
+                    "range": _grid_range(config_ws.id, 1, 100, 3, 4),
+                    "rule": {
+                        "condition": {
+                            "type": "ONE_OF_LIST",
+                            "values": [
+                                {"userEnteredValue": opt}
+                                for opt in ("AU", "US", "CA")
+                            ],
+                        },
+                        "showCustomUi": True,
+                        "strict": False,
+                    },
+                }
+            },
+            # Type dropdown on Blacklist!B2:B500
+            {
+                "setDataValidation": {
+                    "range": _grid_range(blacklist_ws.id, 1, 500, 1, 2),
+                    "rule": {
+                        "condition": {
+                            "type": "ONE_OF_LIST",
+                            "values": [
+                                {"userEnteredValue": opt}
+                                for opt in ("linkedin", "domain")
+                            ],
+                        },
                         "showCustomUi": True,
                         "strict": False,
                     },
@@ -490,6 +780,30 @@ class SheetsClient:
                     },
                 ]
             )
+
+        # Section-color Leads header row: I:K (Action Zone = teal), L:T (Deep-Dive = slate)
+        requests_body.extend(
+            [
+                {
+                    "repeatCell": {
+                        "range": _grid_range(leads_ws.id, 0, 1, 8, 11),
+                        "cell": {
+                            "userEnteredFormat": {"backgroundColor": teal}
+                        },
+                        "fields": "userEnteredFormat.backgroundColor",
+                    }
+                },
+                {
+                    "repeatCell": {
+                        "range": _grid_range(leads_ws.id, 0, 1, 11, 20),
+                        "cell": {
+                            "userEnteredFormat": {"backgroundColor": slate}
+                        },
+                        "fields": "userEnteredFormat.backgroundColor",
+                    }
+                },
+            ]
+        )
 
         # Body defaults & soft grid borders
         for ws, r_end, border_r_end, c_end in [
@@ -590,19 +904,20 @@ class SheetsClient:
                                 "textFormat": {
                                     "fontFamily": "Roboto",
                                     "fontSize": 9,
-                                    "foregroundColor": text_sources,
+                                    "foregroundColor": link_blue,
                                 },
                             }
                         },
                         "fields": "userEnteredFormat(wrapStrategy,textFormat)",
                     }
                 },
+                # Deep-dive report columns L:T use CLIP to prevent bloated row heights
                 {
                     "repeatCell": {
-                        "range": _grid_range(leads_ws.id, 1, 1000, 19, 20),
+                        "range": _grid_range(leads_ws.id, 1, 1000, 11, 20),
                         "cell": {
                             "userEnteredFormat": {
-                                "wrapStrategy": "WRAP",
+                                "wrapStrategy": "CLIP",
                                 "textFormat": {
                                     "fontFamily": "Roboto",
                                     "fontSize": 9,
@@ -613,8 +928,76 @@ class SheetsClient:
                         "fields": "userEnteredFormat(wrapStrategy,textFormat)",
                     }
                 },
+                # Hide Lead ID (Col A) from Sales view while keeping it for deduplication
+                {
+                    "updateDimensionProperties": {
+                        "range": {
+                            "sheetId": leads_ws.id,
+                            "dimension": "COLUMNS",
+                            "startIndex": 0,
+                            "endIndex": 1,
+                        },
+                        "properties": {"hiddenByUser": True},
+                        "fields": "hiddenByUser",
+                    }
+                },
             ]
         )
+
+        # Group and collapse deep-dive columns L:T (11..20) with a '+' button above Col U
+        leads_meta = sheet_meta_by_id.get(leads_ws.id, {})
+        if not _has_col_group(leads_meta, 11, 20):
+            requests_body.append(
+                {
+                    "addDimensionGroup": {
+                        "range": {
+                            "sheetId": leads_ws.id,
+                            "dimension": "COLUMNS",
+                            "startIndex": 11,
+                            "endIndex": 20,
+                        }
+                    }
+                }
+            )
+        requests_body.append(
+            {
+                "updateDimensionProperties": {
+                    "range": {
+                        "sheetId": leads_ws.id,
+                        "dimension": "COLUMNS",
+                        "startIndex": 11,
+                        "endIndex": 20,
+                    },
+                    "properties": {"hiddenByUser": True},
+                    "fields": "hiddenByUser",
+                }
+            }
+        )
+
+        # Compact previously stretched Leads data rows
+        raw_row_count = (
+            leads_meta.get("properties", {})
+            .get("gridProperties", {})
+            .get("rowCount")
+        )
+        resize_end = (
+            min(raw_row_count, 200)
+            if isinstance(raw_row_count, int) and raw_row_count > 1
+            else 100
+        )
+        requests_body.append(
+            {
+                "autoResizeDimensions": {
+                    "dimensions": {
+                        "sheetId": leads_ws.id,
+                        "dimension": "ROWS",
+                        "startIndex": 1,
+                        "endIndex": resize_end,
+                    }
+                }
+            }
+        )
+
         for col_idx in (1, 2, 3, 7, 20):
             requests_body.append(
                 {
@@ -707,11 +1090,12 @@ class SheetsClient:
             }
         )
 
-        # Balanced column widths (px)
+        # Balanced column widths (px) tuned for laptop screens
         col_widths_by_sheet = {
+            guide_ws.id: [155, 220, 185, 230, 250],
             leads_ws.id: [
-                120, 132, 82, 108, 155, 165, 205, 72, 320, 350, 260,
-                300, 300, 260, 280, 250, 270, 280, 280, 240, 135,
+                110, 136, 80, 96, 155, 155, 195, 64, 290, 340, 240,
+                280, 280, 250, 260, 240, 260, 260, 260, 230, 130,
             ],
             config_ws.id: [130, 420, 90, 90, 340],
             blacklist_ws.id: [340, 110, 320],
@@ -733,6 +1117,11 @@ class SheetsClient:
                         }
                     }
                 )
+
+        # Vietnamese header tooltip notes
+        _append_header_notes(leads_ws.id, LEADS_HEADER_NOTES)
+        _append_header_notes(config_ws.id, CONFIG_HEADER_NOTES)
+        _append_header_notes(blacklist_ws.id, BLACKLIST_HEADER_NOTES)
 
         # Basic filters on Leads & Logs
         requests_body.extend(
@@ -758,18 +1147,17 @@ class SheetsClient:
             ]
         )
 
-        # High-contrast conditional formatting badges (only if no rules exist yet)
+        # High-contrast conditional formatting badges (per-column idempotent)
         def _add_badge_rules(
             sheet_id: int,
             col_idx: int,
             specs: list[tuple[str, str, str, bool]],
-            start_index: int = 0,
         ) -> None:
-            for offset, (label, bg_hex, fg_hex, bold) in enumerate(specs):
+            for label, bg_hex, fg_hex, bold in reversed(specs):
                 requests_body.append(
                     {
                         "addConditionalFormatRule": {
-                            "index": start_index + offset,
+                            "index": 0,
                             "rule": {
                                 "ranges": [
                                     _grid_range(
@@ -794,10 +1182,8 @@ class SheetsClient:
                     }
                 )
 
-        existing_cf = sheet_meta_by_id.get(leads_ws.id, {}).get(
-            "conditionalFormats", []
-        )
-        if not existing_cf:
+        existing_leads_cf_cols = _existing_cf_cols(leads_meta)
+        if 2 not in existing_leads_cf_cols:
             _add_badge_rules(
                 leads_ws.id,
                 2,
@@ -806,8 +1192,8 @@ class SheetsClient:
                     ("MEDIUM", "#FEF3C7", "#92400E", True),
                     ("LOW", "#F1F5F9", "#475569", True),
                 ],
-                start_index=0,
             )
+        if 1 not in existing_leads_cf_cols:
             _add_badge_rules(
                 leads_ws.id,
                 1,
@@ -819,13 +1205,21 @@ class SheetsClient:
                     ("Messaged", "#F3E8FF", "#6B21A8", False),
                     ("Skip", "#F1F5F9", "#64748B", False),
                 ],
-                start_index=3,
+            )
+        if 3 not in existing_leads_cf_cols:
+            _add_badge_rules(
+                leads_ws.id,
+                3,
+                [
+                    ("Client", "#EFF6FF", "#1D4ED8", True),
+                    ("Partner", "#ECFDF5", "#047857", True),
+                ],
             )
 
-        existing_logs_cf = sheet_meta_by_id.get(logs_ws.id, {}).get(
-            "conditionalFormats", []
+        existing_logs_cf_cols = _existing_cf_cols(
+            sheet_meta_by_id.get(logs_ws.id, {})
         )
-        if not existing_logs_cf:
+        if 2 not in existing_logs_cf_cols:
             _add_badge_rules(
                 logs_ws.id,
                 2,
@@ -835,7 +1229,314 @@ class SheetsClient:
                     ("FAILED", "#FEE2E2", "#991B1B", True),
                     ("NO_WORK", "#F1F5F9", "#475569", False),
                 ],
-                start_index=0,
+            )
+
+        # Styling for Hướng dẫn tab (unmerge first for idempotency)
+        requests_body.append(
+            {"unmergeCells": {"range": _grid_range(guide_ws.id, 0, 45, 0, 5)}}
+        )
+        for row_idx in (0, 1, 3, 7, 14, 23):
+            requests_body.append(
+                {
+                    "mergeCells": {
+                        "range": _grid_range(guide_ws.id, row_idx, row_idx + 1, 0, 5),
+                        "mergeType": "MERGE_ALL",
+                    }
+                }
+            )
+
+        # Base styling on Guide tab
+        requests_body.extend(
+            [
+                {
+                    "repeatCell": {
+                        "range": _grid_range(guide_ws.id, 0, len(GUIDE_ROWS), 0, 5),
+                        "cell": {
+                            "userEnteredFormat": {
+                                "backgroundColor": white,
+                                "horizontalAlignment": "LEFT",
+                                "verticalAlignment": "MIDDLE",
+                                "wrapStrategy": "WRAP",
+                                "padding": {
+                                    "top": 6,
+                                    "bottom": 6,
+                                    "left": 10,
+                                    "right": 10,
+                                },
+                                "textFormat": {
+                                    "fontFamily": "Roboto",
+                                    "fontSize": 10,
+                                    "bold": False,
+                                    "foregroundColor": text_dark,
+                                },
+                            }
+                        },
+                        "fields": "userEnteredFormat(backgroundColor,horizontalAlignment,verticalAlignment,wrapStrategy,padding,textFormat)",
+                    }
+                },
+                # Hero banner (row 0)
+                {
+                    "repeatCell": {
+                        "range": _grid_range(guide_ws.id, 0, 1, 0, 5),
+                        "cell": {
+                            "userEnteredFormat": {
+                                "backgroundColor": navy_dark,
+                                "horizontalAlignment": "LEFT",
+                                "verticalAlignment": "MIDDLE",
+                                "textFormat": {
+                                    "fontFamily": "Roboto",
+                                    "fontSize": 13,
+                                    "bold": True,
+                                    "foregroundColor": white,
+                                },
+                            }
+                        },
+                        "fields": "userEnteredFormat(backgroundColor,horizontalAlignment,verticalAlignment,textFormat)",
+                    }
+                },
+                # Subtitle safety note (row 1)
+                {
+                    "repeatCell": {
+                        "range": _grid_range(guide_ws.id, 1, 2, 0, 5),
+                        "cell": {
+                            "userEnteredFormat": {
+                                "backgroundColor": teal_soft,
+                                "horizontalAlignment": "LEFT",
+                                "verticalAlignment": "MIDDLE",
+                                "textFormat": {
+                                    "fontFamily": "Roboto",
+                                    "fontSize": 10,
+                                    "italic": True,
+                                    "foregroundColor": teal_text,
+                                },
+                            }
+                        },
+                        "fields": "userEnteredFormat(backgroundColor,horizontalAlignment,verticalAlignment,textFormat)",
+                    }
+                },
+            ]
+        )
+
+        # Section headers (rows 3, 7, 14, 23)
+        for sec_row in (3, 7, 14, 23):
+            requests_body.append(
+                {
+                    "repeatCell": {
+                        "range": _grid_range(guide_ws.id, sec_row, sec_row + 1, 0, 5),
+                        "cell": {
+                            "userEnteredFormat": {
+                                "backgroundColor": section_bg,
+                                "horizontalAlignment": "LEFT",
+                                "verticalAlignment": "MIDDLE",
+                                "textFormat": {
+                                    "fontFamily": "Roboto",
+                                    "fontSize": 10,
+                                    "bold": True,
+                                    "foregroundColor": navy_dark,
+                                },
+                            }
+                        },
+                        "fields": "userEnteredFormat(backgroundColor,horizontalAlignment,verticalAlignment,textFormat)",
+                    }
+                }
+            )
+
+        # Table headers (rows 8, 15, 24)
+        for th_row in (8, 15, 24):
+            requests_body.append(
+                {
+                    "repeatCell": {
+                        "range": _grid_range(guide_ws.id, th_row, th_row + 1, 0, 5),
+                        "cell": {
+                            "userEnteredFormat": {
+                                "backgroundColor": navy,
+                                "horizontalAlignment": "CENTER",
+                                "verticalAlignment": "MIDDLE",
+                                "textFormat": {
+                                    "fontFamily": "Roboto",
+                                    "fontSize": 10,
+                                    "bold": True,
+                                    "foregroundColor": white,
+                                },
+                            }
+                        },
+                        "fields": "userEnteredFormat(backgroundColor,horizontalAlignment,verticalAlignment,textFormat)",
+                    }
+                }
+            )
+
+        # KPI labels (row 4) & KPI live values (row 5)
+        requests_body.append(
+            {
+                "repeatCell": {
+                    "range": _grid_range(guide_ws.id, 4, 5, 0, 5),
+                    "cell": {
+                        "userEnteredFormat": {
+                            "backgroundColor": stripe,
+                            "horizontalAlignment": "CENTER",
+                            "verticalAlignment": "MIDDLE",
+                            "textFormat": {
+                                "fontFamily": "Roboto",
+                                "fontSize": 9,
+                                "bold": True,
+                                "foregroundColor": slate,
+                            },
+                        }
+                    },
+                    "fields": "userEnteredFormat(backgroundColor,horizontalAlignment,verticalAlignment,textFormat)",
+                }
+            }
+        )
+        kpi_accents = [
+            ("#F1F5F9", "#0F172A"),
+            ("#E0F2FE", "#075985"),
+            ("#DCFCE7", "#166534"),
+            ("#FEF3C7", "#92400E"),
+            ("#D1FAE5", "#065F46"),
+        ]
+        for col_idx, (bg_hex, fg_hex) in enumerate(kpi_accents):
+            requests_body.append(
+                {
+                    "repeatCell": {
+                        "range": _grid_range(guide_ws.id, 5, 6, col_idx, col_idx + 1),
+                        "cell": {
+                            "userEnteredFormat": {
+                                "backgroundColor": _hex_rgb(bg_hex),
+                                "horizontalAlignment": "CENTER",
+                                "verticalAlignment": "MIDDLE",
+                                "textFormat": {
+                                    "fontFamily": "Roboto",
+                                    "fontSize": 18,
+                                    "bold": True,
+                                    "foregroundColor": _hex_rgb(fg_hex),
+                                },
+                            }
+                        },
+                        "fields": "userEnteredFormat(backgroundColor,horizontalAlignment,verticalAlignment,textFormat)",
+                    }
+                }
+            )
+
+        # Bold Step / Tip labels in col A of Workflow & Tips tables
+        for r0, r1 in ((9, 13), (25, 30)):
+            requests_body.append(
+                {
+                    "repeatCell": {
+                        "range": _grid_range(guide_ws.id, r0, r1, 0, 1),
+                        "cell": {
+                            "userEnteredFormat": {
+                                "backgroundColor": stripe,
+                                "horizontalAlignment": "CENTER",
+                                "textFormat": {
+                                    "fontFamily": "Roboto",
+                                    "fontSize": 10,
+                                    "bold": True,
+                                    "foregroundColor": navy,
+                                },
+                            }
+                        },
+                        "fields": "userEnteredFormat(backgroundColor,horizontalAlignment,textFormat)",
+                    }
+                }
+            )
+
+        # Status badge colors on Guide A17:A22 matching Leads
+        guide_status_colors = [
+            ("#E0F2FE", "#075985"),  # New
+            ("#E0E7FF", "#3730A3"),  # Connect Sent
+            ("#FEF3C7", "#92400E"),  # Accepted
+            ("#DCFCE7", "#166534"),  # Ready to Message
+            ("#F3E8FF", "#6B21A8"),  # Messaged
+            ("#F1F5F9", "#64748B"),  # Skip
+        ]
+        for offset, (bg_hex, fg_hex) in enumerate(guide_status_colors):
+            r_idx = 16 + offset
+            requests_body.append(
+                {
+                    "repeatCell": {
+                        "range": _grid_range(guide_ws.id, r_idx, r_idx + 1, 0, 1),
+                        "cell": {
+                            "userEnteredFormat": {
+                                "backgroundColor": _hex_rgb(bg_hex),
+                                "horizontalAlignment": "CENTER",
+                                "textFormat": {
+                                    "fontFamily": "Roboto",
+                                    "fontSize": 10,
+                                    "bold": True,
+                                    "foregroundColor": _hex_rgb(fg_hex),
+                                },
+                            }
+                        },
+                        "fields": "userEnteredFormat(backgroundColor,horizontalAlignment,textFormat)",
+                    }
+                }
+            )
+
+        # Center "Ai cập nhật?" (B17:B22) and "Tần suất dùng" (E26:E30)
+        for r0, r1, c0, c1 in ((16, 22, 1, 2), (25, 30, 4, 5)):
+            requests_body.append(
+                {
+                    "repeatCell": {
+                        "range": _grid_range(guide_ws.id, r0, r1, c0, c1),
+                        "cell": {
+                            "userEnteredFormat": {"horizontalAlignment": "CENTER"}
+                        },
+                        "fields": "userEnteredFormat.horizontalAlignment",
+                    }
+                }
+            )
+
+        # Soft borders around each table block on Guide tab
+        for r0, r1 in ((4, 6), (8, 13), (15, 22), (24, 30)):
+            requests_body.append(
+                {
+                    "updateBorders": {
+                        "range": _grid_range(guide_ws.id, r0, r1, 0, 5),
+                        "top": border_soft,
+                        "bottom": border_soft,
+                        "left": border_soft,
+                        "right": border_soft,
+                        "innerHorizontal": border_soft,
+                        "innerVertical": border_soft,
+                    }
+                }
+            )
+
+        # Comfortable row heights on Guide tab
+        guide_row_heights = [
+            (0, 1, 46),
+            (1, 2, 34),
+            (2, 3, 12),
+            (3, 4, 30),
+            (4, 5, 32),
+            (5, 6, 44),
+            (6, 7, 12),
+            (7, 8, 30),
+            (8, 9, 34),
+            (9, 13, 58),
+            (13, 14, 12),
+            (14, 15, 30),
+            (15, 16, 32),
+            (16, 22, 42),
+            (22, 23, 12),
+            (23, 24, 30),
+            (24, 25, 32),
+            (25, 30, 52),
+        ]
+        for r0, r1, px in guide_row_heights:
+            requests_body.append(
+                {
+                    "updateDimensionProperties": {
+                        "range": {
+                            "sheetId": guide_ws.id,
+                            "dimension": "ROWS",
+                            "startIndex": r0,
+                            "endIndex": r1,
+                        },
+                        "properties": {"pixelSize": px},
+                        "fields": "pixelSize",
+                    }
+                }
             )
 
         self.spreadsheet.batch_update({"requests": requests_body})

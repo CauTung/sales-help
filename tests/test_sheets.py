@@ -11,6 +11,8 @@ from src.sheets import (
     BLACKLIST_TAB,
     CONFIG_DEFAULT_ROWS,
     CONFIG_TAB,
+    GUIDE_ROWS,
+    GUIDE_TAB,
     LEADS_HEADERS,
     LEADS_TAB,
     LOGS_HEADERS,
@@ -273,3 +275,204 @@ def test_sync_config_updates_limit_and_appends_only_missing_queries() -> None:
     appended = config_ws.append_rows.call_args.args[0]
     assert len(appended) == 15
     assert all(r[1].lower() != existing_query.lower() for r in appended)
+
+
+def test_init_sheet_creates_guide_and_ux_layout() -> None:
+    def _make_ws(sheet_id: int, row1: list[str], all_vals: list[list[str]]) -> MagicMock:
+        ws = MagicMock()
+        ws.id = sheet_id
+        ws.row_values.return_value = row1
+        ws.get_all_values.return_value = all_vals
+        return ws
+
+    guide_ws = _make_ws(10, [], [])
+    leads_ws = _make_ws(20, LEADS_HEADERS, [LEADS_HEADERS])
+    config_ws = _make_ws(30, ["Key", "Value"], [["Key", "Value"]])
+    blacklist_ws = _make_ws(40, ["Value", "Type"], [["Value", "Type"]])
+    logs_ws = _make_ws(50, LOGS_HEADERS, [LOGS_HEADERS])
+    ws_map = {
+        GUIDE_TAB: guide_ws,
+        LEADS_TAB: leads_ws,
+        CONFIG_TAB: config_ws,
+        BLACKLIST_TAB: blacklist_ws,
+        LOGS_TAB: logs_ws,
+    }
+
+    spreadsheet = MagicMock()
+    spreadsheet.worksheet.side_effect = lambda title: ws_map[title]
+    spreadsheet.fetch_sheet_metadata.return_value = {
+        "sheets": [
+            {
+                "properties": {
+                    "sheetId": 20,
+                    "gridProperties": {"rowCount": 50},
+                }
+            }
+        ]
+    }
+
+    client = SheetsClient(sheet_id="sheet-1", spreadsheet=spreadsheet)
+    client.init_sheet()
+
+    # Guide tab is cleared and refreshed with USER_ENTERED formulas
+    guide_ws.clear.assert_called_once()
+    guide_ws.update.assert_called_once()
+    guide_kwargs = guide_ws.update.call_args.kwargs
+    assert guide_kwargs["range_name"] == f"A1:E{len(GUIDE_ROWS)}"
+    assert guide_kwargs["value_input_option"] == "USER_ENTERED"
+    assert guide_kwargs["values"][5][0] == "=COUNTA(Leads!E2:E)"
+    assert "Accepted" in guide_kwargs["values"][5][3]
+
+    requests = spreadsheet.batch_update.call_args.args[0]["requests"]
+
+    # Leads freezes 5 columns (A:E) and sits at tab index 1
+    leads_props = next(
+        r["updateSheetProperties"]["properties"]
+        for r in requests
+        if "updateSheetProperties" in r
+        and r["updateSheetProperties"]["properties"]["sheetId"] == 20
+    )
+    assert leads_props["index"] == 1
+    assert leads_props["gridProperties"]["frozenColumnCount"] == 5
+
+    # Hide Lead ID (Col A: 0..1)
+    assert any(
+        "updateDimensionProperties" in r
+        and r["updateDimensionProperties"]["range"]["sheetId"] == 20
+        and r["updateDimensionProperties"]["range"]["startIndex"] == 0
+        and r["updateDimensionProperties"]["range"]["endIndex"] == 1
+        and r["updateDimensionProperties"]["properties"].get("hiddenByUser") is True
+        for r in requests
+    )
+
+    # Group and collapse deep-dive columns L:T (11..20)
+    assert any(
+        "addDimensionGroup" in r
+        and r["addDimensionGroup"]["range"]["sheetId"] == 20
+        and r["addDimensionGroup"]["range"]["startIndex"] == 11
+        and r["addDimensionGroup"]["range"]["endIndex"] == 20
+        for r in requests
+    )
+    assert any(
+        "updateDimensionProperties" in r
+        and r["updateDimensionProperties"]["range"]["sheetId"] == 20
+        and r["updateDimensionProperties"]["range"]["startIndex"] == 11
+        and r["updateDimensionProperties"]["range"]["endIndex"] == 20
+        and r["updateDimensionProperties"]["properties"].get("hiddenByUser") is True
+        for r in requests
+    )
+
+    # L:T body cells use CLIP wrap strategy
+    assert any(
+        "repeatCell" in r
+        and r["repeatCell"]["range"]
+        == {
+            "sheetId": 20,
+            "startRowIndex": 1,
+            "endRowIndex": 1000,
+            "startColumnIndex": 11,
+            "endColumnIndex": 20,
+        }
+        and r["repeatCell"]["cell"]["userEnteredFormat"].get("wrapStrategy") == "CLIP"
+        for r in requests
+    )
+
+    # Segment conditional formatting (col 3) is added with index=0
+    assert any(
+        "addConditionalFormatRule" in r
+        and r["addConditionalFormatRule"]["index"] == 0
+        and r["addConditionalFormatRule"]["rule"]["ranges"][0]["sheetId"] == 20
+        and r["addConditionalFormatRule"]["rule"]["ranges"][0]["startColumnIndex"] == 3
+        for r in requests
+    )
+
+    # Blacklist Type dropdown (col 1) and header notes are present
+    assert any(
+        "setDataValidation" in r
+        and r["setDataValidation"]["range"]["sheetId"] == 40
+        and r["setDataValidation"]["range"]["startColumnIndex"] == 1
+        and [
+            v["userEnteredValue"]
+            for v in r["setDataValidation"]["rule"]["condition"]["values"]
+        ]
+        == ["linkedin", "domain"]
+        for r in requests
+    )
+    assert any(
+        "updateCells" in r
+        and r["updateCells"]["range"]["sheetId"] == 20
+        and r["updateCells"]["fields"] == "note"
+        for r in requests
+    )
+
+
+def test_init_sheet_is_idempotent_for_groups_and_cf() -> None:
+    def _make_ws(sheet_id: int, row1: list[str]) -> MagicMock:
+        ws = MagicMock()
+        ws.id = sheet_id
+        ws.row_values.return_value = row1
+        ws.get_all_values.return_value = [row1] if row1 else []
+        return ws
+
+    ws_map = {
+        GUIDE_TAB: _make_ws(10, []),
+        LEADS_TAB: _make_ws(20, LEADS_HEADERS),
+        CONFIG_TAB: _make_ws(30, ["Key", "Value"]),
+        BLACKLIST_TAB: _make_ws(40, ["Value", "Type"]),
+        LOGS_TAB: _make_ws(50, LOGS_HEADERS),
+    }
+
+    def _cf_rule(col_idx: int) -> dict:
+        return {
+            "ranges": [
+                {
+                    "sheetId": 20,
+                    "startRowIndex": 1,
+                    "endRowIndex": 1000,
+                    "startColumnIndex": col_idx,
+                    "endColumnIndex": col_idx + 1,
+                }
+            ]
+        }
+
+    spreadsheet = MagicMock()
+    spreadsheet.worksheet.side_effect = lambda title: ws_map[title]
+    spreadsheet.fetch_sheet_metadata.return_value = {
+        "sheets": [
+            {
+                "properties": {"sheetId": 20, "gridProperties": {"rowCount": 120}},
+                "bandedRanges": [{"bandedRangeId": 1}],
+                "columnGroups": [
+                    {"range": {"sheetId": 20, "dimension": "COLUMNS", "startIndex": 11, "endIndex": 20}}
+                ],
+                "conditionalFormats": [_cf_rule(1), _cf_rule(2), _cf_rule(3)],
+            },
+            {"properties": {"sheetId": 30}, "bandedRanges": [{"bandedRangeId": 2}]},
+            {"properties": {"sheetId": 40}, "bandedRanges": [{"bandedRangeId": 3}]},
+            {
+                "properties": {"sheetId": 50},
+                "bandedRanges": [{"bandedRangeId": 4}],
+                "conditionalFormats": [
+                    {
+                        "ranges": [
+                            {
+                                "sheetId": 50,
+                                "startRowIndex": 1,
+                                "endRowIndex": 1000,
+                                "startColumnIndex": 2,
+                                "endColumnIndex": 3,
+                            }
+                        ]
+                    }
+                ],
+            },
+        ]
+    }
+
+    client = SheetsClient(sheet_id="sheet-1", spreadsheet=spreadsheet)
+    client.init_sheet()
+
+    requests = spreadsheet.batch_update.call_args.args[0]["requests"]
+    assert not any("addDimensionGroup" in r for r in requests)
+    assert not any("addBanding" in r for r in requests)
+    assert not any("addConditionalFormatRule" in r for r in requests)

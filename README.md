@@ -46,7 +46,7 @@ cp .env.example .env
 - `GOOGLE_SA_JSON` (đường dẫn tới file `.json` local, chuỗi JSON thô, hoặc chuỗi base64 của JSON)
 - `SHEET_ID`
 
-Khởi tạo 4 tab (`Leads`, `Config`, `Blacklist`, `Logs`), freeze cột `A:G`, dropdown `Status`, conditional formatting `Priority` & trạng thái `Logs`:
+Khởi tạo 5 tab (`Hướng dẫn`, `Leads`, `Config`, `Blacklist`, `Logs`), tự ẩn cột `Lead ID`, thu gọn nhóm báo cáo sâu `L:T` (bấm `+` trên cột `U` để mở), freeze cột `A:E`, dropdown `Status`/`Market`/`Type`, tooltip hướng dẫn, conditional formatting & KPI tự động trên `Hướng dẫn`:
 
 ```bash
 .venv/bin/python src/main.py --mode init-sheet
