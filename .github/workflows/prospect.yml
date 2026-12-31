@@ -71,6 +71,8 @@ jobs:
           GOOGLE_SA_JSON: ${{ secrets.GOOGLE_SA_JSON }}
           SHEET_ID: ${{ secrets.SHEET_ID }}
           JINA_API_KEY: ${{ secrets.JINA_API_KEY }}
+          GEMINI_MODEL_DISCOVER: ${{ vars.GEMINI_MODEL_DISCOVER }}
+          GEMINI_MODEL_FOLLOWUP: ${{ vars.GEMINI_MODEL_FOLLOWUP }}
         run: |
           ARGS=("--mode" "${{ steps.config.outputs.mode }}")
           if [ -n "${{ steps.config.outputs.limit }}" ]; then

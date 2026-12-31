@@ -57,8 +57,8 @@ class ProspectAnalyzer:
     def __init__(
         self,
         api_key: str,
-        discover_model: str = "gemini-2.5-flash-lite",
-        followup_model: str = "gemini-2.5-flash",
+        discover_model: str = "gemini-3.5-flash-lite",
+        followup_model: str = "gemini-3.6-flash",
         request_delay_sec: float = 1.0,
         max_retries: int = 5,
         client: Any = None,
@@ -112,7 +112,6 @@ class ProspectAnalyzer:
             system_instruction=DISCOVER_SYSTEM_PROMPT,
             response_mime_type="application/json",
             response_schema=ProspectReport,
-            temperature=0.2,
         )
 
         def _invoke() -> Any:
@@ -162,7 +161,6 @@ class ProspectAnalyzer:
             system_instruction=FOLLOWUP_SYSTEM_PROMPT,
             response_mime_type="application/json",
             response_schema=FollowUpDraft,
-            temperature=0.4,
         )
 
         def _invoke() -> Any:

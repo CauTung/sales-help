@@ -28,9 +28,9 @@ function triggerDiscover() {
 
 function triggerGitHubWorkflow(mode) {
   const props = PropertiesService.getScriptProperties();
-  const token = props.getProperty('GITHUB_TOKEN');
-  const owner = props.getProperty('GITHUB_OWNER');
-  const repo = props.getProperty('GITHUB_REPO');
+  const token = (props.getProperty('GITHUB_TOKEN') || '').trim();
+  const owner = (props.getProperty('GITHUB_OWNER') || '').trim();
+  const repo = (props.getProperty('GITHUB_REPO') || '').trim();
   const workflowFile = 'prospect.yml';
 
   const ui = SpreadsheetApp.getUi();

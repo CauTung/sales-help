@@ -18,8 +18,8 @@ class Settings:
     search_provider: str = "auto"
     google_sa_json: str = ""
     sheet_id: str = ""
-    gemini_model_discover: str = "gemini-2.5-flash-lite"
-    gemini_model_followup: str = "gemini-2.5-flash"
+    gemini_model_discover: str = "gemini-3.5-flash-lite"
+    gemini_model_followup: str = "gemini-3.6-flash"
     gemini_request_delay_sec: float = 1.0
     jina_api_key: str = ""
     jina_max_chars: int = 3500
@@ -43,13 +43,13 @@ class Settings:
             google_sa_json=os.getenv("GOOGLE_SA_JSON", "").strip(),
             sheet_id=os.getenv("SHEET_ID", "").strip(),
             gemini_model_discover=os.getenv(
-                "GEMINI_MODEL_DISCOVER", "gemini-2.5-flash-lite"
+                "GEMINI_MODEL_DISCOVER", "gemini-3.5-flash-lite"
             ).strip()
-            or "gemini-2.5-flash-lite",
+            or "gemini-3.5-flash-lite",
             gemini_model_followup=os.getenv(
-                "GEMINI_MODEL_FOLLOWUP", "gemini-2.5-flash"
+                "GEMINI_MODEL_FOLLOWUP", "gemini-3.6-flash"
             ).strip()
-            or "gemini-2.5-flash",
+            or "gemini-3.6-flash",
             gemini_request_delay_sec=float(raw_delay) if raw_delay else 1.0,
             jina_api_key=os.getenv("JINA_API_KEY", "").strip(),
             jina_max_chars=int(raw_max_chars) if raw_max_chars else 3500,
