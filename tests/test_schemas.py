@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from src.schemas import FollowUpDraft, ProspectReport
+from src.schemas import FollowUpDraft, ProspectReport, SuggestedMessageDraft
 
 
 def _valid_report_payload() -> dict:
@@ -25,6 +25,7 @@ def _valid_report_payload() -> dict:
         "wgt_business_relevance": "Tiềm năng trở thành khách hàng cần mở rộng nền tảng số.",
         "priority_assessment": "Position cao, Market AU, Company Fit tốt -> HIGH.",
         "recommended_approach": "Hỏi thăm về trải nghiệm mở rộng kênh bán hàng trực tuyến.",
+        "suggested_linkedin_message": "Hi Alex, saw BrandX's recent Shopify Plus expansion in Australia—always interesting to follow how DTC teams scale operations there. Would love to connect!",
         "sources_and_verification": [
             "https://www.linkedin.com/in/alex-chen",
             "https://brandx.example.com",
@@ -64,3 +65,13 @@ def test_followup_draft_valid_and_missing_field() -> None:
 
     with pytest.raises(ValidationError):
         FollowUpDraft.model_validate({"latest_activity_summary": "Only one field"})
+
+
+def test_suggested_message_draft_valid_and_missing_field() -> None:
+    draft = SuggestedMessageDraft(
+        suggested_linkedin_message="Hi Alex, noticed BrandX growing on Shopify Plus in Australia. Would love to connect!"
+    )
+    assert draft.suggested_linkedin_message.startswith("Hi Alex,")
+
+    with pytest.raises(ValidationError):
+        SuggestedMessageDraft.model_validate({})

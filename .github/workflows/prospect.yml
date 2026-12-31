@@ -13,6 +13,7 @@ on:
           - followup
           - init-sheet
           - sync-config
+          - backfill-messages
       limit:
         description: "Optional override limit (leave empty to use Config sheet)"
         required: false

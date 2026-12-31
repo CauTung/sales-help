@@ -46,7 +46,7 @@ cp .env.example .env
 - `GOOGLE_SA_JSON` (đường dẫn tới file `.json` local, chuỗi JSON thô, hoặc chuỗi base64 của JSON)
 - `SHEET_ID`
 
-Khởi tạo 5 tab (`Hướng dẫn`, `Leads`, `Config`, `Blacklist`, `Logs`), tự ẩn cột `Lead ID`, thu gọn nhóm báo cáo sâu `L:T` (bấm `+` trên cột `U` để mở), freeze cột `A:E`, dropdown `Status`/`Market`/`Type`, tooltip hướng dẫn, conditional formatting & KPI tự động trên `Hướng dẫn`:
+Khởi tạo 5 tab (`Hướng dẫn`, `Leads`, `Config`, `Blacklist`, `Logs`), tự ẩn cột `Lead ID`, thu gọn nhóm báo cáo sâu `L:U` (gồm cột `T: 9. Suggested LinkedIn Message`, bấm `+` trên cột `V` để mở), freeze cột `A:E`, dropdown `Status`/`Market`/`Type`, tooltip hướng dẫn, conditional formatting & KPI tự động trên `Hướng dẫn`:
 
 ```bash
 .venv/bin/python src/main.py --mode init-sheet
@@ -56,6 +56,12 @@ Nâng cấp tab `Config` lên `DAILY_LIMIT=100` và bổ sung các `QUERY` mẫu
 
 ```bash
 .venv/bin/python src/main.py --mode sync-config
+```
+
+Bổ sung tin nhắn đề xuất ở cột `T` (`9. Suggested LinkedIn Message`) cho các dòng cũ chưa có dữ liệu (dựa trên cột `S`, không cần search API key):
+
+```bash
+.venv/bin/python src/main.py --mode backfill-messages
 ```
 
 Chạy test discovery 5 lead đầu:

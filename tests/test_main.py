@@ -10,10 +10,11 @@ from src.config import Settings
 from src.main import (
     _compute_run_status,
     _get_github_run_url,
+    run_backfill_messages,
     run_discover,
     run_followup,
 )
-from src.schemas import FollowUpDraft, ProspectReport
+from src.schemas import FollowUpDraft, ProspectReport, SuggestedMessageDraft
 
 
 def _make_report(name: str, url: str) -> ProspectReport:
@@ -33,6 +34,7 @@ def _make_report(name: str, url: str) -> ProspectReport:
         wgt_business_relevance="Tiềm năng khách hàng.",
         priority_assessment="HIGH.",
         recommended_approach="Hỏi thăm tự nhiên.",
+        suggested_linkedin_message="Hi Alex, saw BrandX's recent Shopify Plus expansion in Australia—always interesting to follow how DTC teams scale operations there. Would love to connect!",
         sources_and_verification=[url],
     )
 
@@ -251,3 +253,60 @@ def test_settings_resolve_search_provider() -> None:
     )
     with pytest.raises(ValueError, match="SERPER_API_KEY"):
         forced_serper.require_for_mode("discover")
+
+
+def test_run_backfill_messages_updates_missing_rows_and_isolates_errors() -> None:
+    sheets = MagicMock()
+    sheets.get_leads_missing_suggested_message.return_value = [
+        {
+            "row_number": 2,
+            "Full Name": "Alex Chen",
+            "8. Recommended Approach": "Hỏi thăm tự nhiên về tăng trưởng DTC.",
+        },
+        {
+            "row_number": 3,
+            "Full Name": "Maya Patel",
+            "8. Recommended Approach": "Hỏi thăm về mở rộng Shopify Plus.",
+        },
+    ]
+
+    analyzer = MagicMock()
+    analyzer.discover_model = "gemini-3.5-flash-lite"
+    analyzer.draft_suggested_message.side_effect = [
+        RuntimeError("Simulated Gemini failure"),
+        SuggestedMessageDraft(
+            suggested_linkedin_message="Hi Maya, noticed ShopCo scaling on Shopify Plus. Would love to connect!"
+        ),
+    ]
+
+    stats = run_backfill_messages(sheets, analyzer, dry_run=False)
+    assert stats["eligible"] == 2
+    assert stats["failed"] == 1
+    assert stats["updated"] == 1
+    sheets.update_suggested_message_cell.assert_called_once_with(
+        row_number=3,
+        message="Hi Maya, noticed ShopCo scaling on Shopify Plus. Would love to connect!",
+    )
+    sheets.append_run_log.assert_called_once()
+    log_kwargs = sheets.append_run_log.call_args.kwargs
+    assert log_kwargs["mode"] == "backfill-messages"
+    assert log_kwargs["status"] == "PARTIAL"
+    assert log_kwargs["provider_and_model"] == "none / gemini-3.5-flash-lite"
+    assert "row 2 RuntimeError: Simulated Gemini failure" in log_kwargs["error_summary"]
+
+
+def test_settings_require_for_mode_backfill_messages() -> None:
+    no_search_key = Settings(
+        gemini_api_key="g",
+        google_sa_json="{}",
+        sheet_id="s1",
+    )
+    # No TAVILY_API_KEY or SERPER_API_KEY needed for backfill-messages
+    no_search_key.require_for_mode("backfill-messages")
+
+    missing_gemini = Settings(
+        google_sa_json="{}",
+        sheet_id="s1",
+    )
+    with pytest.raises(ValueError, match="GEMINI_API_KEY"):
+        missing_gemini.require_for_mode("backfill-messages")

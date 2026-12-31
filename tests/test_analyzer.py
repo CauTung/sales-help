@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from src.analyzer import ProspectAnalyzer
-from src.schemas import FollowUpDraft, ProspectReport
+from src.schemas import FollowUpDraft, ProspectReport, SuggestedMessageDraft
 
 
 def _sample_report_dict() -> dict:
@@ -27,6 +27,7 @@ def _sample_report_dict() -> dict:
         "wgt_business_relevance": "Khách hàng tiềm năng.",
         "priority_assessment": "Market AU + Role cao -> HIGH.",
         "recommended_approach": "Hỏi thăm tự nhiên về thị trường Úc.",
+        "suggested_linkedin_message": "Hi Alex, saw BrandX's recent Shopify Plus expansion in Australia—always interesting to follow how DTC teams scale operations there. Would love to connect!",
         "sources_and_verification": ["https://brandx.example.com"],
     }
 
@@ -135,3 +136,37 @@ def test_draft_followup_returns_validated_model() -> None:
     assert isinstance(draft, FollowUpDraft)
     assert "[Verified]" in draft.latest_activity_summary
     assert "Alex" in draft.suggested_message
+
+
+def test_draft_suggested_message_returns_validated_model() -> None:
+    mock_client = MagicMock()
+    mock_client.models.generate_content.return_value = SimpleNamespace(
+        parsed=None,
+        text=json.dumps(
+            {
+                "suggested_linkedin_message": (
+                    "Hi Alex, really enjoyed seeing how BrandX approaches DTC growth "
+                    "in Australia. Always great to connect with fellow eCommerce leaders."
+                )
+            }
+        ),
+    )
+
+    analyzer = ProspectAnalyzer(
+        api_key="test",
+        request_delay_sec=0.0,
+        client=mock_client,
+    )
+    draft = analyzer.draft_suggested_message(
+        lead_row={
+            "Full Name": "Alex Chen",
+            "Role & Company": "Head of eCommerce @ BrandX",
+            "8. Recommended Approach": "Hỏi thăm tự nhiên về tăng trưởng DTC tại Úc.",
+        }
+    )
+    assert isinstance(draft, SuggestedMessageDraft)
+    assert draft.suggested_linkedin_message.startswith("Hi Alex,")
+    assert (
+        mock_client.models.generate_content.call_args.kwargs["model"]
+        == analyzer.discover_model
+    )

@@ -110,7 +110,7 @@ class Settings:
             ("SHEET_ID", self.sheet_id),
         ]
 
-        if mode in {"discover", "followup"}:
+        if mode in {"discover", "followup", "backfill-messages"}:
             required.append(("GEMINI_API_KEY", self.gemini_api_key))
             if dry_run:
                 # Dry-run still needs API keys to fetch/analyze unless sheets aren't used,

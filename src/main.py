@@ -448,6 +448,85 @@ def run_followup(
     return stats
 
 
+def run_backfill_messages(
+    sheets_client: SheetsClient,
+    analyzer: ProspectAnalyzer,
+    limit_override: int | None = None,
+    dry_run: bool = False,
+    timezone: str = "Asia/Ho_Chi_Minh",
+) -> dict[str, Any]:
+    """Backfill Column T (9. Suggested LinkedIn Message) for existing rows missing it."""
+    rows = sheets_client.get_leads_missing_suggested_message()
+    if limit_override is not None and limit_override > 0:
+        rows = rows[:limit_override]
+
+    provider_and_model = f"none / {getattr(analyzer, 'discover_model', 'unknown')}"
+    errors: list[str] = []
+    stats: dict[str, Any] = {
+        "mode": "backfill-messages",
+        "eligible": len(rows),
+        "updated": 0,
+        "failed": 0,
+        "errors": errors,
+    }
+
+    logger.info("Found %d lead(s) pending Column T suggested message.", len(rows))
+
+    for idx, lead_row in enumerate(rows, start=1):
+        row_number = int(lead_row["row_number"])
+        full_name = str(lead_row.get("Full Name", "")).strip()
+
+        try:
+            logger.info(
+                "[%d/%d] Drafting Column T message for row %d (%s)",
+                idx,
+                len(rows),
+                row_number,
+                full_name,
+            )
+            draft = analyzer.draft_suggested_message(lead_row=lead_row)
+            if dry_run:
+                logger.info(
+                    "[DRY-RUN] Row %d (%s) -> Col T:\n%s",
+                    row_number,
+                    full_name,
+                    draft.suggested_linkedin_message,
+                )
+            else:
+                sheets_client.update_suggested_message_cell(
+                    row_number=row_number,
+                    message=draft.suggested_linkedin_message,
+                )
+            stats["updated"] += 1
+        except Exception as exc:
+            stats["failed"] += 1
+            errors.append(f"row {row_number} {type(exc).__name__}: {str(exc)[:160]}")
+            logger.exception(
+                "Failed drafting Column T message for row %d (%s)",
+                row_number,
+                full_name,
+            )
+
+    logger.info("Backfill messages summary: %s", stats)
+    if not dry_run:
+        _safe_append_run_log(
+            sheets_client,
+            timestamp=datetime.now(ZoneInfo(timezone)).strftime("%Y-%m-%d %H:%M:%S"),
+            mode="backfill-messages",
+            status=_compute_run_status(
+                stats["eligible"], stats["updated"], stats["failed"]
+            ),
+            trigger=_get_trigger_source(),
+            provider_and_model=provider_and_model,
+            processed=stats["eligible"],
+            succeeded=stats["updated"],
+            failed=stats["failed"],
+            error_summary=_format_error_summary(errors),
+            run_url=_get_github_run_url(),
+        )
+    return stats
+
+
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     """Parse CLI arguments."""
     parser = argparse.ArgumentParser(
@@ -456,8 +535,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--mode",
         required=True,
-        choices=["discover", "followup", "init-sheet", "sync-config"],
-        help="Execution mode: discover new leads, draft follow-ups, initialize sheet tabs, or sync Config.",
+        choices=[
+            "discover",
+            "followup",
+            "init-sheet",
+            "sync-config",
+            "backfill-messages",
+        ],
+        help="Execution mode: discover new leads, draft follow-ups, initialize sheet tabs, sync Config, or backfill Column T messages.",
     )
     parser.add_argument(
         "--limit",
@@ -506,6 +591,42 @@ def main(argv: list[str] | None = None) -> int:
     if args.mode == "sync-config":
         run_sync_config(sheets_client, limit_override=args.limit)
         return 0
+
+    if args.mode == "backfill-messages":
+        analyzer = ProspectAnalyzer(
+            api_key=settings.gemini_api_key,
+            discover_model=settings.gemini_model_discover,
+            followup_model=settings.gemini_model_followup,
+            request_delay_sec=settings.gemini_request_delay_sec,
+        )
+        try:
+            stats = run_backfill_messages(
+                sheets_client=sheets_client,
+                analyzer=analyzer,
+                limit_override=args.limit,
+                dry_run=args.dry_run,
+                timezone=settings.timezone,
+            )
+            return 1 if stats["updated"] == 0 and stats["failed"] > 0 else 0
+        except Exception as exc:
+            logger.exception("Fatal error during mode '%s'", args.mode)
+            if not args.dry_run:
+                _safe_append_run_log(
+                    sheets_client,
+                    timestamp=datetime.now(ZoneInfo(settings.timezone)).strftime(
+                        "%Y-%m-%d %H:%M:%S"
+                    ),
+                    mode=args.mode,
+                    status="FAILED",
+                    trigger=_get_trigger_source(),
+                    provider_and_model=f"none / {settings.gemini_model_discover}",
+                    processed=0,
+                    succeeded=0,
+                    failed=1,
+                    error_summary=f"{type(exc).__name__}: {str(exc)[:450]}",
+                    run_url=_get_github_run_url(),
+                )
+            return 1
 
     search_provider = settings.resolve_search_provider(mode=args.mode)
     logger.info("Using search provider: %s", search_provider)

@@ -43,8 +43,31 @@ class ProspectReport(BaseModel):
     recommended_approach: str = Field(
         description="Mục 8: Góc tiếp cận đề xuất sau khi họ accept (không sales pitch)."
     )
+    suggested_linkedin_message: str = Field(
+        description=(
+            "Mục 9 (Cột T): Tin nhắn LinkedIn đề xuất bằng TIẾNG ANH dựa trực tiếp trên mục 8 "
+            "(recommended_approach). Mở đầu bằng tên riêng (First Name) của khách hàng từ full_name "
+            "(ví dụ: 'Hi Alex,'), không tự bịa tên người gửi. Ngắn gọn, đúng trọng tâm (35–65 từ, "
+            "2–3 câu ngắn), chỉ ra 1 điểm kết nối cụ thể đã [Verified] hoặc chủ đề chuyên môn chung. "
+            "TUYỆT ĐỐI KHÔNG sales pitch, KHÔNG giới thiệu dịch vụ/công ty, KHÔNG xin lịch gọi, "
+            "KHÔNG ẩn ý bán hàng (no agenda)."
+        )
+    )
     sources_and_verification: list[str] = Field(
         description="Mục 11: Danh sách các URL nguồn đã dùng để xác minh."
+    )
+
+
+class SuggestedMessageDraft(BaseModel):
+    suggested_linkedin_message: str = Field(
+        description=(
+            "Tin nhắn LinkedIn đề xuất bằng TIẾNG ANH dựa trực tiếp trên mục 8 "
+            "(8. Recommended Approach). Mở đầu bằng tên riêng (First Name) của khách hàng "
+            "(ví dụ: 'Hi Alex,'), không tự bịa tên người gửi. Ngắn gọn, đúng trọng tâm (35–65 từ, "
+            "2–3 câu ngắn), chỉ ra 1 điểm kết nối cụ thể đã [Verified] hoặc chủ đề chuyên môn chung. "
+            "TUYỆT ĐỐI KHÔNG sales pitch, KHÔNG giới thiệu dịch vụ/công ty, KHÔNG xin lịch gọi, "
+            "KHÔNG ẩn ý bán hàng (no agenda)."
+        )
     )
 
 

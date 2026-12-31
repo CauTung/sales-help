@@ -40,6 +40,7 @@ def _sample_report() -> ProspectReport:
         wgt_business_relevance="Tiềm năng khách hàng.",
         priority_assessment="HIGH do vị trí + thị trường.",
         recommended_approach="Hỏi thăm tự nhiên.",
+        suggested_linkedin_message="Hi Alex, saw BrandX's recent Shopify Plus expansion in Australia—always interesting to follow how DTC teams scale operations there. Would love to connect!",
         sources_and_verification=[
             "https://www.linkedin.com/in/alex-chen",
             "https://brandx.example.com",
@@ -47,28 +48,31 @@ def _sample_report() -> ProspectReport:
     )
 
 
-def test_leads_headers_match_exact_21_columns() -> None:
-    assert len(LEADS_HEADERS) == 21
+def test_leads_headers_match_exact_22_columns() -> None:
+    assert len(LEADS_HEADERS) == 22
     assert LEADS_HEADERS[0] == "Lead ID"  # A
     assert LEADS_HEADERS[1] == "Status"  # B
     assert LEADS_HEADERS[2] == "Priority"  # C
     assert LEADS_HEADERS[9] == "Suggested Follow-up Message"  # J
     assert LEADS_HEADERS[10] == "Latest Activity (Post-Accept)"  # K
-    assert LEADS_HEADERS[19] == "11. Sources & Verification"  # T
-    assert LEADS_HEADERS[20] == "Created At"  # U
+    assert LEADS_HEADERS[18] == "8. Recommended Approach"  # S
+    assert LEADS_HEADERS[19] == "9. Suggested LinkedIn Message"  # T
+    assert LEADS_HEADERS[20] == "11. Sources & Verification"  # U
+    assert LEADS_HEADERS[21] == "Created At"  # V
 
 
 def test_report_to_row_alignment() -> None:
     row = report_to_row("abc123def456", _sample_report(), "2026-12-31 06:30")
-    assert len(row) == 21
+    assert len(row) == 22
     assert row[0] == "abc123def456"
     assert row[1] == "New"
     assert row[2] == "HIGH"
     assert row[5] == "https://www.linkedin.com/in/alex-chen"
     assert row[9] == ""
     assert row[10] == ""
-    assert row[19] == "https://www.linkedin.com/in/alex-chen\nhttps://brandx.example.com"
-    assert row[20] == "2026-12-31 06:30"
+    assert row[19].startswith("Hi Alex,")
+    assert row[20] == "https://www.linkedin.com/in/alex-chen\nhttps://brandx.example.com"
+    assert row[21] == "2026-12-31 06:30"
 
 
 def test_load_service_account_info_raw_and_base64_and_file(tmp_path) -> None:
@@ -345,24 +349,33 @@ def test_init_sheet_creates_guide_and_ux_layout() -> None:
         for r in requests
     )
 
-    # Group and collapse deep-dive columns L:T (11..20)
+    # Group and collapse deep-dive columns L:U (11..21)
     assert any(
         "addDimensionGroup" in r
         and r["addDimensionGroup"]["range"]["sheetId"] == 20
         and r["addDimensionGroup"]["range"]["startIndex"] == 11
-        and r["addDimensionGroup"]["range"]["endIndex"] == 20
+        and r["addDimensionGroup"]["range"]["endIndex"] == 21
         for r in requests
     )
     assert any(
         "updateDimensionProperties" in r
         and r["updateDimensionProperties"]["range"]["sheetId"] == 20
         and r["updateDimensionProperties"]["range"]["startIndex"] == 11
-        and r["updateDimensionProperties"]["range"]["endIndex"] == 20
+        and r["updateDimensionProperties"]["range"]["endIndex"] == 21
         and r["updateDimensionProperties"]["properties"].get("hiddenByUser") is True
         for r in requests
     )
+    # Created At (Col V: 21..22) remains visible
+    assert any(
+        "updateDimensionProperties" in r
+        and r["updateDimensionProperties"]["range"]["sheetId"] == 20
+        and r["updateDimensionProperties"]["range"]["startIndex"] == 21
+        and r["updateDimensionProperties"]["range"]["endIndex"] == 22
+        and r["updateDimensionProperties"]["properties"].get("hiddenByUser") is False
+        for r in requests
+    )
 
-    # L:T body cells use CLIP wrap strategy
+    # L:U body cells use CLIP wrap strategy
     assert any(
         "repeatCell" in r
         and r["repeatCell"]["range"]
@@ -371,7 +384,7 @@ def test_init_sheet_creates_guide_and_ux_layout() -> None:
             "startRowIndex": 1,
             "endRowIndex": 1000,
             "startColumnIndex": 11,
-            "endColumnIndex": 20,
+            "endColumnIndex": 21,
         }
         and r["repeatCell"]["cell"]["userEnteredFormat"].get("wrapStrategy") == "CLIP"
         for r in requests
@@ -443,7 +456,7 @@ def test_init_sheet_is_idempotent_for_groups_and_cf() -> None:
                 "properties": {"sheetId": 20, "gridProperties": {"rowCount": 120}},
                 "bandedRanges": [{"bandedRangeId": 1}],
                 "columnGroups": [
-                    {"range": {"sheetId": 20, "dimension": "COLUMNS", "startIndex": 11, "endIndex": 20}}
+                    {"range": {"sheetId": 20, "dimension": "COLUMNS", "startIndex": 11, "endIndex": 21}}
                 ],
                 "conditionalFormats": [_cf_rule(1), _cf_rule(2), _cf_rule(3)],
             },
@@ -476,3 +489,130 @@ def test_init_sheet_is_idempotent_for_groups_and_cf() -> None:
     assert not any("addDimensionGroup" in r for r in requests)
     assert not any("addBanding" in r for r in requests)
     assert not any("addConditionalFormatRule" in r for r in requests)
+
+
+def test_init_sheet_migrates_legacy_21_col_leads_to_22_cols() -> None:
+    legacy_headers = [h for h in LEADS_HEADERS if h != "9. Suggested LinkedIn Message"]
+    assert len(legacy_headers) == 21
+    assert legacy_headers[19] == "11. Sources & Verification"
+
+    def _make_ws(sheet_id: int, row1: list[str]) -> MagicMock:
+        ws = MagicMock()
+        ws.id = sheet_id
+        ws.row_values.return_value = row1
+        ws.get_all_values.return_value = [row1] if row1 else []
+        return ws
+
+    leads_ws = _make_ws(20, legacy_headers)
+    ws_map = {
+        GUIDE_TAB: _make_ws(10, []),
+        LEADS_TAB: leads_ws,
+        CONFIG_TAB: _make_ws(30, ["Key", "Value"]),
+        BLACKLIST_TAB: _make_ws(40, ["Value", "Type"]),
+        LOGS_TAB: _make_ws(50, LOGS_HEADERS),
+    }
+
+    spreadsheet = MagicMock()
+    spreadsheet.worksheet.side_effect = lambda title: ws_map[title]
+    spreadsheet.fetch_sheet_metadata.return_value = {
+        "sheets": [
+            {
+                "properties": {"sheetId": 20, "gridProperties": {"rowCount": 40}},
+                "columnGroups": [
+                    {
+                        "range": {
+                            "sheetId": 20,
+                            "dimension": "COLUMNS",
+                            "startIndex": 11,
+                            "endIndex": 20,
+                        }
+                    }
+                ],
+            }
+        ]
+    }
+
+    client = SheetsClient(sheet_id="sheet-1", spreadsheet=spreadsheet)
+    client.init_sheet()
+
+    # First batch_update inserts Column T (index 19..20) before rewriting headers
+    assert spreadsheet.batch_update.call_count == 2
+    migration_requests = spreadsheet.batch_update.call_args_list[0].args[0]["requests"]
+    assert migration_requests == [
+        {
+            "insertDimension": {
+                "range": {
+                    "sheetId": 20,
+                    "dimension": "COLUMNS",
+                    "startIndex": 19,
+                    "endIndex": 20,
+                },
+                "inheritFromBefore": True,
+            }
+        }
+    ]
+    leads_ws.update.assert_called_once_with(
+        range_name="A1:V1",
+        values=[LEADS_HEADERS],
+        value_input_option="RAW",
+    )
+
+    # Second batch_update replaces old 11..20 group with 11..21 group
+    style_requests = spreadsheet.batch_update.call_args_list[1].args[0]["requests"]
+    assert any(
+        "deleteDimensionGroup" in r
+        and r["deleteDimensionGroup"]["range"]["startIndex"] == 11
+        and r["deleteDimensionGroup"]["range"]["endIndex"] == 20
+        for r in style_requests
+    )
+    assert any(
+        "addDimensionGroup" in r
+        and r["addDimensionGroup"]["range"]["startIndex"] == 11
+        and r["addDimensionGroup"]["range"]["endIndex"] == 21
+        for r in style_requests
+    )
+
+
+def test_get_leads_missing_suggested_message_and_update_cell() -> None:
+    leads_ws = MagicMock()
+    row_missing = [""] * 22
+    row_missing[0] = "id1"
+    row_missing[4] = "Alex Chen"
+    row_missing[18] = "Hỏi thăm tự nhiên về thị trường Úc."
+    row_missing[19] = ""
+
+    row_filled = [""] * 22
+    row_filled[0] = "id2"
+    row_filled[4] = "Maya Patel"
+    row_filled[18] = "Hỏi thăm về Shopify Plus."
+    row_filled[19] = "Hi Maya, already filled."
+
+    row_no_approach = [""] * 22
+    row_no_approach[0] = "id3"
+    row_no_approach[4] = "Sam Lee"
+    row_no_approach[18] = ""
+    row_no_approach[19] = ""
+
+    leads_ws.get_all_values.return_value = [
+        LEADS_HEADERS,
+        row_missing,
+        row_filled,
+        row_no_approach,
+    ]
+    spreadsheet = MagicMock()
+    spreadsheet.worksheet.side_effect = lambda name: (
+        leads_ws if name == LEADS_TAB else MagicMock()
+    )
+
+    client = SheetsClient(sheet_id="sheet-1", spreadsheet=spreadsheet)
+    missing = client.get_leads_missing_suggested_message()
+    assert len(missing) == 1
+    assert missing[0]["row_number"] == 2
+    assert missing[0]["Full Name"] == "Alex Chen"
+
+    client.update_suggested_message_cell(2, "Hi Alex, would love to connect!")
+    leads_ws.update.assert_called_once_with(
+        range_name="T2",
+        values=[["Hi Alex, would love to connect!"]],
+        value_input_option="RAW",
+    )

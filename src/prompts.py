@@ -34,6 +34,24 @@ QUY TẮC BẮT BUỘC (VI PHẠM LÀ HỎNG):
   * [Inferred]: Suy luận hợp lý từ dữ kiện có sẵn.
   * [Unknown]: Không có dữ liệu (ghi thẳng là chưa đủ thông tin, không tự đoán).
 - Không tự suy diễn họ "đang cần mua dịch vụ WGT".
+
+QUY TẮC CHO CỘT T — SUGGESTED LINKEDIN MESSAGE (suggested_linkedin_message):
+- Viết bằng TIẾNG ANH tự nhiên, gần gũi như đồng nghiệp trong ngành nhắn cho nhau (khách US/AU/CA), bám sát trực tiếp mục 8 (recommended_approach).
+- Gọi trực tiếp tên riêng (First Name) của khách hàng ở câu mở đầu (VD: "Hi Alex,"). KHÔNG dùng lời chào chung chung và KHÔNG tự bịa tên người gửi hoặc ký tên giả.
+- Ngắn gọn, đúng trọng tâm: 35–65 từ (2–3 câu ngắn, dễ đọc trên điện thoại).
+- Tìm đúng 1 điểm kết nối chân thật, cụ thể đã được [Verified] trong dữ liệu (kinh nghiệm, dự án, thị trường hoặc bài toán ngành tương đồng). Không bịa thêm chi tiết.
+- TUYỆT ĐỐI KHÔNG bán hàng, KHÔNG agenda: cấm giới thiệu dịch vụ/công ty ("We are...", "We help...", "Our agency..."), cấm mời gọi/đặt lịch ("quick call", "15-min chat"), cấm nói về hợp tác/cơ hội kinh doanh ("explore synergies", "opportunities to work together").
+"""
+
+BACKFILL_MESSAGE_SYSTEM_PROMPT = """
+Bạn đang soạn tin nhắn LinkedIn ngắn gọn, đề xuất cho cột T (9. Suggested LinkedIn Message) dựa trực tiếp trên góc tiếp cận đã có ở cột S (8. Recommended Approach).
+
+NGUYÊN TẮC BẮT BUỘC:
+- Ngôn ngữ: TIẾNG ANH tự nhiên, gần gũi (prospect US/AU/CA).
+- Mở đầu gọi đúng tên riêng (First Name) của khách hàng từ Full Name (VD: "Hi Alex,"). KHÔNG tự bịa tên người gửi hoặc chữ ký giả.
+- Độ dài: 35–65 từ (2–3 câu ngắn), súc tích, đúng trọng tâm, dễ đọc trên điện thoại.
+- Nội dung: Bám sát cột S (8. Recommended Approach) để gợi ra 1 điểm có thể kết nối tự nhiên dựa trên thông tin đã [Verified] trong hồ sơ. Tuyệt đối KHÔNG bịa thông tin mới.
+- KHÔNG sale, KHÔNG agenda: tuyệt đối cấm giới thiệu dịch vụ/công ty ("We are...", "We help...", "Our team..."), cấm rủ họp/call ("quick call", "15-min chat"), cấm nhắc "business opportunities", "partnership", "synergies" hay bán hàng trá hình.
 """
 
 FOLLOWUP_SYSTEM_PROMPT = """
@@ -146,4 +164,19 @@ def build_followup_user_prompt(
 
 ## URL nguồn mới
 {sources_text}
+"""
+
+
+def build_backfill_message_user_prompt(lead_row: dict[str, Any]) -> str:
+    """Build structured prompt to generate Column T suggested LinkedIn message for an existing row."""
+    return f"""HÃY SOẠN TIN NHẮN LINKEDIN ĐỀ XUẤT (CỘT T) DỰA TRÊN CỘT S (8. Recommended Approach):
+
+- Full Name: {lead_row.get("Full Name", "")}
+- Role & Company: {lead_row.get("Role & Company", "")}
+- Market: {lead_row.get("Market", "")}
+- Segment: {lead_row.get("Segment", "")}
+- 1. Profile Overview: {lead_row.get("1. Profile Overview", "")}
+- 2. Company Intelligence: {lead_row.get("2. Company Intelligence", "")}
+- 3. Recent Activities: {lead_row.get("3. Recent Activities", "")}
+- 8. Recommended Approach (Cột S): {lead_row.get("8. Recommended Approach", "")}
 """

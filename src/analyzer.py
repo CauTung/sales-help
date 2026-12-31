@@ -11,12 +11,14 @@ from google import genai
 from google.genai import types
 
 from src.prompts import (
+    BACKFILL_MESSAGE_SYSTEM_PROMPT,
     DISCOVER_SYSTEM_PROMPT,
     FOLLOWUP_SYSTEM_PROMPT,
+    build_backfill_message_user_prompt,
     build_discover_user_prompt,
     build_followup_user_prompt,
 )
-from src.schemas import FollowUpDraft, ProspectReport
+from src.schemas import FollowUpDraft, ProspectReport, SuggestedMessageDraft
 from src.search import normalize_linkedin_url
 
 logger = logging.getLogger(__name__)
@@ -178,3 +180,31 @@ class ProspectAnalyzer:
             return FollowUpDraft.model_validate(parsed)
         raw_text = getattr(response, "text", "") or ""
         return FollowUpDraft.model_validate_json(raw_text)
+
+    def draft_suggested_message(
+        self,
+        lead_row: dict[str, Any],
+    ) -> SuggestedMessageDraft:
+        """Generate Column T suggested LinkedIn message based on Column S for an existing row."""
+        user_prompt = build_backfill_message_user_prompt(lead_row)
+        config = types.GenerateContentConfig(
+            system_instruction=BACKFILL_MESSAGE_SYSTEM_PROMPT,
+            response_mime_type="application/json",
+            response_schema=SuggestedMessageDraft,
+        )
+
+        def _invoke() -> Any:
+            return self.client.models.generate_content(
+                model=self.discover_model,
+                contents=user_prompt,
+                config=config,
+            )
+
+        response = self._call_with_retry(_invoke)
+        parsed = getattr(response, "parsed", None)
+        if isinstance(parsed, SuggestedMessageDraft):
+            return parsed
+        if isinstance(parsed, dict):
+            return SuggestedMessageDraft.model_validate(parsed)
+        raw_text = getattr(response, "text", "") or ""
+        return SuggestedMessageDraft.model_validate_json(raw_text)

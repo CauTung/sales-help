@@ -135,8 +135,8 @@ GUIDE_ROWS: list[list[str]] = [
     ["Mục", "Vị trí / Thao tác", "Công dụng", "Lưu ý quan trọng", "Tần suất dùng"],
     [
         "Mở rộng báo cáo sâu",
-        "Tab Leads → bấm dấu (+) phía trên cột U",
-        "Mở ra / thu gọn 9 cột phân tích chi tiết L → T (Profile, Company, Angle sâu, Sources).",
+        "Tab Leads → bấm dấu (+) phía trên cột V",
+        "Mở ra / thu gọn 10 cột phân tích chi tiết L → U (gồm tin nhắn đề xuất cột T).",
         "Mặc định thu gọn cho dễ nhìn trên laptop; chỉ mở khi cần đọc kỹ 1 lead.",
         "Khi soi lead kỹ",
     ],
@@ -181,7 +181,9 @@ LEADS_HEADER_NOTES: dict[int, str] = {
     8: "Gợi ý góc tiếp cận ngắn gọn nhất để gửi lời mời kết nối.",
     9: "Tin nhắn follow-up do AI tự viết sau khi bạn đổi Status sang Accepted.",
     10: "Tóm tắt hoạt động mới nhất của khách sau khi kết nối (hỗ trợ viết tin).",
-    20: "Ngày giờ bot thêm lead vào bảng.",
+    19: "Tin nhắn LinkedIn đề xuất dựa trên cột S: gọi đúng tên KH, ngắn gọn, đúng trọng tâm, tìm điểm kết nối tự nhiên, không sale, không agenda.",
+    20: "Danh sách URL nguồn đã dùng để xác minh thông tin.",
+    21: "Ngày giờ bot thêm lead vào bảng.",
 }
 
 CONFIG_HEADER_NOTES: dict[int, str] = {
@@ -231,6 +233,7 @@ LEADS_HEADERS: list[str] = [
     "6. WGT Business Relevance",
     "7. Priority Assessment",
     "8. Recommended Approach",
+    "9. Suggested LinkedIn Message",
     "11. Sources & Verification",
     "Created At",
 ]
@@ -396,7 +399,7 @@ def load_service_account_info(sa_json_or_path: str) -> dict[str, Any]:
 
 
 def report_to_row(lead_id: str, report: ProspectReport, created_at: str) -> list[str]:
-    """Map a ProspectReport to the exact 21-column Leads row (A-U)."""
+    """Map a ProspectReport to the exact 22-column Leads row (A-V)."""
     return [
         lead_id,
         "New",
@@ -417,6 +420,7 @@ def report_to_row(lead_id: str, report: ProspectReport, created_at: str) -> list
         report.wgt_business_relevance,
         report.priority_assessment,
         report.recommended_approach,
+        report.suggested_linkedin_message,
         "\n".join(report.sources_and_verification),
         created_at,
     ]
@@ -450,7 +454,7 @@ class SheetsClient:
     def init_sheet(self) -> None:
         """Idempotently initialize Hướng dẫn, Leads, Config, Blacklist, and Logs tabs."""
         guide_ws = self._get_or_create_worksheet(GUIDE_TAB, rows=45, cols=6)
-        leads_ws = self._get_or_create_worksheet(LEADS_TAB, rows=1000, cols=22)
+        leads_ws = self._get_or_create_worksheet(LEADS_TAB, rows=1000, cols=23)
         config_ws = self._get_or_create_worksheet(CONFIG_TAB, rows=100, cols=6)
         blacklist_ws = self._get_or_create_worksheet(BLACKLIST_TAB, rows=500, cols=4)
         logs_ws = self._get_or_create_worksheet(
@@ -465,14 +469,45 @@ class SheetsClient:
             value_input_option="USER_ENTERED",
         )
 
-        # Ensure Leads headers
+        # Ensure Leads headers (safely migrate legacy 21-col A:U layout -> 22-col A:V)
         first_row = leads_ws.row_values(1)
         if not first_row:
             leads_ws.update(
-                range_name="A1:U1",
+                range_name="A1:V1",
                 values=[LEADS_HEADERS],
                 value_input_option="RAW",
             )
+        elif (
+            len(first_row) >= 20
+            and first_row[19].strip() == "11. Sources & Verification"
+        ):
+            self.spreadsheet.batch_update(
+                {
+                    "requests": [
+                        {
+                            "insertDimension": {
+                                "range": {
+                                    "sheetId": leads_ws.id,
+                                    "dimension": "COLUMNS",
+                                    "startIndex": 19,
+                                    "endIndex": 20,
+                                },
+                                "inheritFromBefore": True,
+                            }
+                        }
+                    ]
+                }
+            )
+            leads_ws.update(
+                range_name="A1:V1",
+                values=[LEADS_HEADERS],
+                value_input_option="RAW",
+            )
+        elif (
+            len(first_row) >= 20
+            and first_row[19].strip() == "9. Suggested LinkedIn Message"
+        ):
+            pass
 
         # Ensure Config defaults only if sheet is empty
         if not config_ws.get_all_values():
@@ -781,7 +816,7 @@ class SheetsClient:
                 ]
             )
 
-        # Section-color Leads header row: I:K (Action Zone = teal), L:T (Deep-Dive = slate)
+        # Section-color Leads header row: I:K (Action Zone = teal), L:U (Deep-Dive = slate)
         requests_body.extend(
             [
                 {
@@ -795,7 +830,7 @@ class SheetsClient:
                 },
                 {
                     "repeatCell": {
-                        "range": _grid_range(leads_ws.id, 0, 1, 11, 20),
+                        "range": _grid_range(leads_ws.id, 0, 1, 11, 21),
                         "cell": {
                             "userEnteredFormat": {"backgroundColor": slate}
                         },
@@ -911,10 +946,10 @@ class SheetsClient:
                         "fields": "userEnteredFormat(wrapStrategy,textFormat)",
                     }
                 },
-                # Deep-dive report columns L:T use CLIP to prevent bloated row heights
+                # Deep-dive report columns L:U use CLIP to prevent bloated row heights
                 {
                     "repeatCell": {
-                        "range": _grid_range(leads_ws.id, 1, 1000, 11, 20),
+                        "range": _grid_range(leads_ws.id, 1, 1000, 11, 21),
                         "cell": {
                             "userEnteredFormat": {
                                 "wrapStrategy": "CLIP",
@@ -944,12 +979,14 @@ class SheetsClient:
             ]
         )
 
-        # Group and collapse deep-dive columns L:T (11..20) with a '+' button above Col U
+        # Group and collapse deep-dive columns L:U (11..21) with a '+' button above Col V
         leads_meta = sheet_meta_by_id.get(leads_ws.id, {})
-        if not _has_col_group(leads_meta, 11, 20):
+        if _has_col_group(leads_meta, 11, 20) and not _has_col_group(
+            leads_meta, 11, 21
+        ):
             requests_body.append(
                 {
-                    "addDimensionGroup": {
+                    "deleteDimensionGroup": {
                         "range": {
                             "sheetId": leads_ws.id,
                             "dimension": "COLUMNS",
@@ -959,19 +996,46 @@ class SheetsClient:
                     }
                 }
             )
-        requests_body.append(
-            {
-                "updateDimensionProperties": {
-                    "range": {
-                        "sheetId": leads_ws.id,
-                        "dimension": "COLUMNS",
-                        "startIndex": 11,
-                        "endIndex": 20,
-                    },
-                    "properties": {"hiddenByUser": True},
-                    "fields": "hiddenByUser",
+        if not _has_col_group(leads_meta, 11, 21):
+            requests_body.append(
+                {
+                    "addDimensionGroup": {
+                        "range": {
+                            "sheetId": leads_ws.id,
+                            "dimension": "COLUMNS",
+                            "startIndex": 11,
+                            "endIndex": 21,
+                        }
+                    }
                 }
-            }
+            )
+        requests_body.extend(
+            [
+                {
+                    "updateDimensionProperties": {
+                        "range": {
+                            "sheetId": leads_ws.id,
+                            "dimension": "COLUMNS",
+                            "startIndex": 11,
+                            "endIndex": 21,
+                        },
+                        "properties": {"hiddenByUser": True},
+                        "fields": "hiddenByUser",
+                    }
+                },
+                {
+                    "updateDimensionProperties": {
+                        "range": {
+                            "sheetId": leads_ws.id,
+                            "dimension": "COLUMNS",
+                            "startIndex": 21,
+                            "endIndex": 22,
+                        },
+                        "properties": {"hiddenByUser": False},
+                        "fields": "hiddenByUser",
+                    }
+                },
+            ]
         )
 
         # Compact previously stretched Leads data rows
@@ -998,7 +1062,7 @@ class SheetsClient:
             }
         )
 
-        for col_idx in (1, 2, 3, 7, 20):
+        for col_idx in (1, 2, 3, 7, 21):
             requests_body.append(
                 {
                     "repeatCell": {
@@ -1095,7 +1159,7 @@ class SheetsClient:
             guide_ws.id: [155, 220, 185, 230, 250],
             leads_ws.id: [
                 110, 136, 80, 96, 155, 155, 195, 64, 290, 340, 240,
-                280, 280, 250, 260, 240, 260, 260, 260, 230, 130,
+                280, 280, 250, 260, 240, 260, 260, 260, 340, 230, 130,
             ],
             config_ws.id: [130, 420, 90, 90, 340],
             blacklist_ws.id: [340, 110, 320],
@@ -1772,6 +1836,35 @@ class SheetsClient:
                     "values": [[draft.latest_activity_summary]],
                 },
             ],
+            value_input_option="RAW",
+        )
+
+    def get_leads_missing_suggested_message(self) -> list[dict[str, Any]]:
+        """Return Leads rows with non-empty Col S (Recommended Approach) and blank Col T."""
+        ws = self.spreadsheet.worksheet(LEADS_TAB)
+        rows = ws.get_all_values()
+        results: list[dict[str, Any]] = []
+
+        for row_number, row in enumerate(rows[1:], start=2):
+            padded = row + [""] * max(0, len(LEADS_HEADERS) - len(row))
+            recommended = padded[18].strip()
+            suggested_msg = padded[19].strip()
+
+            if recommended and not suggested_msg:
+                record = {
+                    header: padded[idx] for idx, header in enumerate(LEADS_HEADERS)
+                }
+                record["row_number"] = row_number
+                results.append(record)
+
+        return results
+
+    def update_suggested_message_cell(self, row_number: int, message: str) -> None:
+        """Update Column T (9. Suggested LinkedIn Message) for a single Leads row."""
+        ws = self.spreadsheet.worksheet(LEADS_TAB)
+        ws.update(
+            range_name=f"T{row_number}",
+            values=[[message]],
             value_input_option="RAW",
         )
 
