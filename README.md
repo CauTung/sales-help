@@ -13,7 +13,7 @@ Hệ thống tự động tìm kiếm, phân tích prospect LinkedIn (thị trư
 ├── src/
 │   ├── main.py            # CLI: python src/main.py --mode init-sheet|discover|followup
 │   ├── config.py          # Đọc biến môi trường / .env
-│   ├── search.py          # Serper.dev X-ray search + chuẩn hóa URL + Jina Reader
+│   ├── search.py          # Tavily / Serper.dev X-ray search + chuẩn hóa URL + Jina Reader
 │   ├── analyzer.py        # Gemini API (google-genai) + structured output + retry 429
 │   ├── sheets.py          # Đọc/ghi Google Sheets (Leads, Config, Blacklist)
 │   ├── schemas.py         # Pydantic schemas (ProspectReport, FollowUpDraft)
@@ -42,7 +42,7 @@ cp .env.example .env
 
 Điền 4 biến bắt buộc trong `.env`:
 - `GEMINI_API_KEY`
-- `SERPER_API_KEY`
+- `TAVILY_API_KEY` *(khuyên dùng, lấy tại https://app.tavily.com — hoặc dùng `SERPER_API_KEY` làm fallback)*
 - `GOOGLE_SA_JSON` (đường dẫn tới file `.json` local, chuỗi JSON thô, hoặc chuỗi base64 của JSON)
 - `SHEET_ID`
 
@@ -92,7 +92,7 @@ Chạy unit tests:
 1. Push code lên **private repository** trên GitHub.
 2. Vào **Settings → Secrets and variables → Actions → New repository secret**, thêm:
    - `GEMINI_API_KEY`
-   - `SERPER_API_KEY`
+   - `TAVILY_API_KEY` *(khuyên dùng — hoặc `SERPER_API_KEY` nếu muốn dùng Serper làm fallback)*
    - `GOOGLE_SA_JSON` (dán nguyên nội dung JSON hoặc chuỗi base64)
    - `SHEET_ID`
    - *(Tùy chọn)* `JINA_API_KEY` (nếu vượt free tier Jina Reader)

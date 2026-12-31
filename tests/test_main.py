@@ -4,6 +4,9 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock
 
+import pytest
+
+from src.config import Settings
 from src.main import run_discover, run_followup
 from src.schemas import FollowUpDraft, ProspectReport
 
@@ -124,3 +127,50 @@ def test_run_followup_updates_rows_and_isolates_errors() -> None:
     assert stats["updated"] == 1
     sheets.update_followup_row.assert_called_once()
     assert sheets.update_followup_row.call_args.kwargs["row_number"] == 3
+
+
+def test_settings_resolve_search_provider() -> None:
+    both = Settings(
+        gemini_api_key="g",
+        tavily_api_key="tvly-1",
+        serper_api_key="serp-1",
+        google_sa_json="{}",
+        sheet_id="s1",
+    )
+    assert both.resolve_search_provider("discover") == "tavily"
+
+    serper_only = Settings(
+        gemini_api_key="g",
+        serper_api_key="serp-1",
+        google_sa_json="{}",
+        sheet_id="s1",
+    )
+    assert serper_only.resolve_search_provider("discover") == "serper"
+    serper_only.require_for_mode("discover")
+
+    tavily_only = Settings(
+        gemini_api_key="g",
+        tavily_api_key="tvly-1",
+        google_sa_json="{}",
+        sheet_id="s1",
+    )
+    assert tavily_only.resolve_search_provider("discover") == "tavily"
+    tavily_only.require_for_mode("discover")
+
+    neither = Settings(
+        gemini_api_key="g",
+        google_sa_json="{}",
+        sheet_id="s1",
+    )
+    with pytest.raises(ValueError, match="TAVILY_API_KEY"):
+        neither.require_for_mode("discover")
+
+    forced_serper = Settings(
+        gemini_api_key="g",
+        tavily_api_key="tvly-1",
+        search_provider="serper",
+        google_sa_json="{}",
+        sheet_id="s1",
+    )
+    with pytest.raises(ValueError, match="SERPER_API_KEY"):
+        forced_serper.require_for_mode("discover")

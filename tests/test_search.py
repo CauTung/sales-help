@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import requests
 
 from src.search import (
+    TAVILY_SEARCH_URL,
     SearchClient,
     compute_lead_id,
     extract_domain,
@@ -189,3 +190,111 @@ def test_enrich_candidate_skips_blacklisted_company_domain() -> None:
         blacklisted_domains={"brandx.example.com"},
     )
     assert enriched is None
+
+
+def test_tavily_search_normalizes_and_retries_429() -> None:
+    session = MagicMock()
+    resp_429 = MagicMock()
+    resp_429.status_code = 429
+    resp_ok = MagicMock()
+    resp_ok.status_code = 200
+    resp_ok.raise_for_status.return_value = None
+    resp_ok.json.return_value = {
+        "results": [
+            {
+                "title": "Alex Chen - Head of eCommerce - BrandX | LinkedIn",
+                "url": "https://au.linkedin.com/in/alex-chen",
+                "content": "Leads Shopify Plus growth at BrandX.",
+                "published_date": "2026-12-01",
+            }
+        ]
+    }
+    session.post.side_effect = [resp_429, resp_ok]
+
+    client = SearchClient(
+        tavily_api_key="tvly-test-key",
+        provider="tavily",
+        max_retries=3,
+        session=session,
+    )
+    with patch("src.search.time.sleep") as mock_sleep:
+        results = client.web_search(
+            '"Head of eCommerce" Shopify Australia',
+            num=15,
+            page=1,
+            tbs="qdr:m3",
+            include_domains=["linkedin.com"],
+        )
+
+    assert mock_sleep.call_count == 1
+    assert session.post.call_count == 2
+    call_url = session.post.call_args.args[0]
+    call_kwargs = session.post.call_args.kwargs
+    assert call_url == TAVILY_SEARCH_URL
+    assert call_kwargs["headers"]["Authorization"] == "Bearer tvly-test-key"
+    assert call_kwargs["json"]["include_domains"] == ["linkedin.com"]
+    assert call_kwargs["json"]["time_range"] == "month"
+    assert call_kwargs["json"]["max_results"] == 15
+    assert results == [
+        {
+            "title": "Alex Chen - Head of eCommerce - BrandX | LinkedIn",
+            "link": "https://au.linkedin.com/in/alex-chen",
+            "snippet": "Leads Shopify Plus growth at BrandX.",
+            "date": "2026-12-01",
+        }
+    ]
+    # Tavily ignores page > 1
+    assert client.web_search("query", num=10, page=2) == []
+
+
+def test_xray_search_tavily_strips_site_operator_and_uses_include_domains() -> None:
+    session = MagicMock()
+    resp = MagicMock()
+    resp.status_code = 200
+    resp.raise_for_status.return_value = None
+    resp.json.return_value = {
+        "results": [
+            {
+                "title": "Alice AU - Head of eCommerce - BrandAU | LinkedIn",
+                "url": "https://au.linkedin.com/in/alice-au?trk=1",
+                "content": "AU ecommerce leader",
+            },
+            {
+                "title": "BrandAU Company | LinkedIn",
+                "url": "https://www.linkedin.com/company/brandau",
+                "content": "Company page should be ignored",
+            },
+            {
+                "title": "Blocked - CTO - SkipCo | LinkedIn",
+                "url": "https://www.linkedin.com/in/blocked-user",
+                "content": "Blacklisted",
+            },
+        ]
+    }
+    session.post.return_value = resp
+
+    client = SearchClient(tavily_api_key="tvly-test", provider="auto", session=session)
+    assert client.provider == "tavily"
+
+    results = client.xray_search_prospects(
+        queries=[
+            {
+                "query": 'site:linkedin.com/in "Head of eCommerce" Shopify Australia',
+                "market": "AU",
+            }
+        ],
+        existing_lead_ids=set(),
+        blacklisted_urls={"https://www.linkedin.com/in/blocked-user"},
+        limit=5,
+        max_pages=3,
+    )
+
+    # Should only call page 1 once for Tavily
+    assert session.post.call_count == 1
+    sent_payload = session.post.call_args.kwargs["json"]
+    assert "site:linkedin.com" not in sent_payload["query"]
+    assert sent_payload["include_domains"] == ["linkedin.com"]
+    assert sent_payload["max_results"] == 20
+    assert [r["linkedin_url"] for r in results] == [
+        "https://www.linkedin.com/in/alice-au"
+    ]

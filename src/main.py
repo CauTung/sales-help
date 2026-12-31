@@ -249,8 +249,12 @@ def main(argv: list[str] | None = None) -> int:
         run_init_sheet(sheets_client)
         return 0
 
+    search_provider = settings.resolve_search_provider(mode=args.mode)
+    logger.info("Using search provider: %s", search_provider)
     search_client = SearchClient(
         serper_api_key=settings.serper_api_key,
+        tavily_api_key=settings.tavily_api_key,
+        provider=search_provider,
         jina_api_key=settings.jina_api_key,
         jina_max_chars=settings.jina_max_chars,
     )

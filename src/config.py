@@ -13,7 +13,9 @@ class Settings:
     """Runtime settings for the prospecting agent."""
 
     gemini_api_key: str = ""
+    tavily_api_key: str = ""
     serper_api_key: str = ""
+    search_provider: str = "auto"
     google_sa_json: str = ""
     sheet_id: str = ""
     gemini_model_discover: str = "gemini-2.5-flash-lite"
@@ -34,7 +36,10 @@ class Settings:
 
         return cls(
             gemini_api_key=os.getenv("GEMINI_API_KEY", "").strip(),
+            tavily_api_key=os.getenv("TAVILY_API_KEY", "").strip(),
             serper_api_key=os.getenv("SERPER_API_KEY", "").strip(),
+            search_provider=os.getenv("SEARCH_PROVIDER", "auto").strip().lower()
+            or "auto",
             google_sa_json=os.getenv("GOOGLE_SA_JSON", "").strip(),
             sheet_id=os.getenv("SHEET_ID", "").strip(),
             gemini_model_discover=os.getenv(
@@ -52,6 +57,38 @@ class Settings:
             or "Asia/Ho_Chi_Minh",
         )
 
+    def resolve_search_provider(self, mode: str = "") -> str:
+        """Resolve active search provider ('tavily' or 'serper') and validate its key."""
+        provider = (self.search_provider or "auto").strip().lower()
+        mode_suffix = f" for mode '{mode}'" if mode else ""
+
+        if provider == "tavily":
+            if not self.tavily_api_key:
+                raise ValueError(
+                    f"Missing TAVILY_API_KEY{mode_suffix} (SEARCH_PROVIDER=tavily)."
+                )
+            return "tavily"
+
+        if provider == "serper":
+            if not self.serper_api_key:
+                raise ValueError(
+                    f"Missing SERPER_API_KEY{mode_suffix} (SEARCH_PROVIDER=serper)."
+                )
+            return "serper"
+
+        if provider == "auto":
+            if self.tavily_api_key:
+                return "tavily"
+            if self.serper_api_key:
+                return "serper"
+            raise ValueError(
+                f"Missing search API key{mode_suffix}: set TAVILY_API_KEY (recommended) or SERPER_API_KEY."
+            )
+
+        raise ValueError(
+            f"Unsupported SEARCH_PROVIDER '{self.search_provider}'. Expected: auto, tavily, or serper."
+        )
+
     def require_for_mode(self, mode: str, dry_run: bool = False) -> None:
         """Validate required environment variables for the selected CLI mode."""
         required: list[tuple[str, str]] = [
@@ -60,12 +97,7 @@ class Settings:
         ]
 
         if mode in {"discover", "followup"}:
-            required.extend(
-                [
-                    ("GEMINI_API_KEY", self.gemini_api_key),
-                    ("SERPER_API_KEY", self.serper_api_key),
-                ]
-            )
+            required.append(("GEMINI_API_KEY", self.gemini_api_key))
             if dry_run:
                 # Dry-run still needs API keys to fetch/analyze unless sheets aren't used,
                 # so keep the full check; only skip write operations.
@@ -79,3 +111,6 @@ class Settings:
                 f"Missing required environment variable(s) for mode '{mode}': "
                 + ", ".join(missing)
             )
+
+        if mode in {"discover", "followup"}:
+            self.resolve_search_provider(mode=mode)
