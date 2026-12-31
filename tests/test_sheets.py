@@ -1,0 +1,176 @@
+"""Tests for Google Sheets mapping, config/blacklist parsing, and follow-up updates."""
+
+from __future__ import annotations
+
+import base64
+import json
+from unittest.mock import MagicMock
+
+from src.schemas import FollowUpDraft, ProspectReport
+from src.sheets import (
+    BLACKLIST_TAB,
+    CONFIG_TAB,
+    LEADS_HEADERS,
+    LEADS_TAB,
+    SheetsClient,
+    load_service_account_info,
+    report_to_row,
+)
+
+
+def _sample_report() -> ProspectReport:
+    return ProspectReport(
+        full_name="Alex Chen",
+        linkedin_url="https://www.linkedin.com/in/alex-chen",
+        role_and_company="Head of eCommerce @ BrandX",
+        market="AU",
+        segment="Client",
+        priority="HIGH",
+        wgt_quick_angle="Tối ưu Shopify Plus tại Úc.",
+        profile_overview="[Verified] Head of eCommerce.",
+        company_intelligence="[Verified] BrandX bán DTC.",
+        recent_activities="[Unknown] Không có tin mới.",
+        networking_opportunities="Hệ thống tích hợp.",
+        personal_relevance="Hành trình nghề nghiệp đáng học hỏi.",
+        wgt_business_relevance="Tiềm năng khách hàng.",
+        priority_assessment="HIGH do vị trí + thị trường.",
+        recommended_approach="Hỏi thăm tự nhiên.",
+        sources_and_verification=[
+            "https://www.linkedin.com/in/alex-chen",
+            "https://brandx.example.com",
+        ],
+    )
+
+
+def test_leads_headers_match_exact_21_columns() -> None:
+    assert len(LEADS_HEADERS) == 21
+    assert LEADS_HEADERS[0] == "Lead ID"  # A
+    assert LEADS_HEADERS[1] == "Status"  # B
+    assert LEADS_HEADERS[2] == "Priority"  # C
+    assert LEADS_HEADERS[9] == "Suggested Follow-up Message"  # J
+    assert LEADS_HEADERS[10] == "Latest Activity (Post-Accept)"  # K
+    assert LEADS_HEADERS[19] == "11. Sources & Verification"  # T
+    assert LEADS_HEADERS[20] == "Created At"  # U
+
+
+def test_report_to_row_alignment() -> None:
+    row = report_to_row("abc123def456", _sample_report(), "2026-12-31 06:30")
+    assert len(row) == 21
+    assert row[0] == "abc123def456"
+    assert row[1] == "New"
+    assert row[2] == "HIGH"
+    assert row[5] == "https://www.linkedin.com/in/alex-chen"
+    assert row[9] == ""
+    assert row[10] == ""
+    assert row[19] == "https://www.linkedin.com/in/alex-chen\nhttps://brandx.example.com"
+    assert row[20] == "2026-12-31 06:30"
+
+
+def test_load_service_account_info_raw_and_base64_and_file(tmp_path) -> None:
+    payload = {"type": "service_account", "project_id": "demo-proj"}
+    raw = json.dumps(payload)
+    b64 = base64.b64encode(raw.encode("utf-8")).decode("utf-8")
+    key_file = tmp_path / "sa.json"
+    key_file.write_text(raw, encoding="utf-8")
+
+    assert load_service_account_info(raw) == payload
+    assert load_service_account_info(b64) == payload
+    assert load_service_account_info(str(key_file)) == payload
+
+
+def test_append_lead_uses_raw_value_input_option() -> None:
+    leads_ws = MagicMock()
+    spreadsheet = MagicMock()
+    spreadsheet.worksheet.return_value = leads_ws
+
+    client = SheetsClient(sheet_id="sheet-1", spreadsheet=spreadsheet)
+    client.append_lead("abc123def456", _sample_report(), "2026-12-31 06:30")
+
+    leads_ws.append_row.assert_called_once()
+    _, kwargs = leads_ws.append_row.call_args
+    assert kwargs["value_input_option"] == "RAW"
+
+
+def test_get_config_and_blacklist() -> None:
+    config_ws = MagicMock()
+    config_ws.get_all_values.return_value = [
+        ["Key", "Value", "Enabled", "Market", "Notes"],
+        ["DAILY_LIMIT", "15", "TRUE", "", "Custom limit"],
+        ["QUERY", '"Head of eCommerce" Australia', "TRUE", "AU", "Active"],
+        ["QUERY", '"CTO" Canada', "FALSE", "CA", "Disabled"],
+    ]
+
+    blacklist_ws = MagicMock()
+    blacklist_ws.get_all_values.return_value = [
+        ["Value", "Type", "Reason"],
+        ["https://au.linkedin.com/in/skip-me/", "linkedin", "Already connected"],
+        ["https://www.oldclient.example.com", "domain", "Existing client"],
+    ]
+
+    spreadsheet = MagicMock()
+    spreadsheet.worksheet.side_effect = lambda name: (
+        config_ws if name == CONFIG_TAB else blacklist_ws
+    )
+
+    client = SheetsClient(sheet_id="sheet-1", spreadsheet=spreadsheet)
+    limit, queries = client.get_config()
+    assert limit == 15
+    assert queries == [{"query": '"Head of eCommerce" Australia', "market": "AU"}]
+
+    urls, domains = client.get_blacklist()
+    assert urls == {"https://www.linkedin.com/in/skip-me"}
+    assert domains == {"oldclient.example.com"}
+
+
+def test_get_accepted_leads_and_update_followup_row() -> None:
+    leads_ws = MagicMock()
+    row_ready = [""] * 21
+    row_ready[0] = "id1"
+    row_ready[1] = "Accepted"
+    row_ready[4] = "Alex Chen"
+    row_ready[5] = "https://www.linkedin.com/in/alex-chen"
+    row_ready[6] = "Head of eCommerce @ BrandX"
+    row_ready[9] = ""  # blank -> eligible
+
+    row_already_drafted = [""] * 21
+    row_already_drafted[0] = "id2"
+    row_already_drafted[1] = "Accepted"
+    row_already_drafted[4] = "Maya Patel"
+    row_already_drafted[9] = "Already drafted message"
+
+    row_new = [""] * 21
+    row_new[0] = "id3"
+    row_new[1] = "New"
+    row_new[4] = "Sam Lee"
+
+    leads_ws.get_all_values.return_value = [
+        LEADS_HEADERS,
+        row_ready,
+        row_already_drafted,
+        row_new,
+    ]
+
+    spreadsheet = MagicMock()
+    spreadsheet.worksheet.side_effect = lambda name: leads_ws if name == LEADS_TAB else MagicMock()
+
+    client = SheetsClient(sheet_id="sheet-1", spreadsheet=spreadsheet)
+    eligible = client.get_accepted_leads_for_followup()
+    assert len(eligible) == 1
+    assert eligible[0]["row_number"] == 2
+    assert eligible[0]["Full Name"] == "Alex Chen"
+
+    draft = FollowUpDraft(
+        latest_activity_summary="[Verified] New store launch.",
+        suggested_message="Hi Alex, congrats on the new store launch!",
+    )
+    client.update_followup_row(row_number=2, draft=draft)
+
+    leads_ws.batch_update.assert_called_once()
+    args, kwargs = leads_ws.batch_update.call_args
+    assert kwargs["value_input_option"] == "RAW"
+    updates = {item["range"]: item["values"] for item in args[0]}
+    assert updates == {
+        "B2": [["Ready to Message"]],
+        "J2": [["Hi Alex, congrats on the new store launch!"]],
+        "K2": [["[Verified] New store launch."]],
+    }

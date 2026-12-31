@@ -1,0 +1,126 @@
+"""End-to-end mocked tests for CLI orchestration in src/main.py."""
+
+from __future__ import annotations
+
+from unittest.mock import MagicMock
+
+from src.main import run_discover, run_followup
+from src.schemas import FollowUpDraft, ProspectReport
+
+
+def _make_report(name: str, url: str) -> ProspectReport:
+    return ProspectReport(
+        full_name=name,
+        linkedin_url=url,
+        role_and_company="Head of eCommerce @ BrandX",
+        market="AU",
+        segment="Client",
+        priority="HIGH",
+        wgt_quick_angle="Tối ưu nền tảng eCommerce.",
+        profile_overview="[Verified] Head of eCommerce.",
+        company_intelligence="[Verified] Shopify brand.",
+        recent_activities="[Unknown] Chưa có tin mới.",
+        networking_opportunities="System integration.",
+        personal_relevance="Kinh nghiệm ngành.",
+        wgt_business_relevance="Tiềm năng khách hàng.",
+        priority_assessment="HIGH.",
+        recommended_approach="Hỏi thăm tự nhiên.",
+        sources_and_verification=[url],
+    )
+
+
+def test_run_discover_isolates_errors_and_respects_blacklist() -> None:
+    sheets = MagicMock()
+    sheets.get_config.return_value = (
+        5,
+        [{"query": '"Head of eCommerce" Australia', "market": "AU"}],
+    )
+    sheets.get_blacklist.return_value = (set(), {"blocked.example.com"})
+    sheets.get_existing_lead_ids.return_value = set()
+
+    search = MagicMock()
+    search.xray_search_prospects.return_value = [
+        {"lead_id": "id1", "linkedin_url": "https://www.linkedin.com/in/lead-one"},
+        {"lead_id": "id2", "linkedin_url": "https://www.linkedin.com/in/lead-two"},
+        {"lead_id": "id3", "linkedin_url": "https://www.linkedin.com/in/lead-three"},
+    ]
+    search.enrich_candidate.side_effect = [
+        None,  # skipped by company domain blacklist
+        {"lead_id": "id2", "linkedin_url": "https://www.linkedin.com/in/lead-two"},
+        {"lead_id": "id3", "linkedin_url": "https://www.linkedin.com/in/lead-three"},
+    ]
+
+    analyzer = MagicMock()
+    analyzer.analyze_prospect.side_effect = [
+        RuntimeError("Simulated Gemini failure"),
+        _make_report("Lead Three", "https://www.linkedin.com/in/lead-three"),
+    ]
+
+    stats = run_discover(sheets, search, analyzer, limit_override=3, dry_run=False)
+    assert stats["discovered"] == 3
+    assert stats["skipped_blacklist"] == 1
+    assert stats["failed"] == 1
+    assert stats["saved"] == 1
+    sheets.append_lead.assert_called_once()
+
+
+def test_run_discover_dry_run_does_not_write_sheet() -> None:
+    sheets = MagicMock()
+    sheets.get_config.return_value = (2, [{"query": "Shopify AU", "market": "AU"}])
+    sheets.get_blacklist.return_value = (set(), set())
+    sheets.get_existing_lead_ids.return_value = set()
+
+    search = MagicMock()
+    search.xray_search_prospects.return_value = [
+        {"lead_id": "id1", "linkedin_url": "https://www.linkedin.com/in/lead-one"}
+    ]
+    search.enrich_candidate.return_value = {
+        "lead_id": "id1",
+        "linkedin_url": "https://www.linkedin.com/in/lead-one",
+    }
+
+    analyzer = MagicMock()
+    analyzer.analyze_prospect.return_value = _make_report(
+        "Lead One", "https://www.linkedin.com/in/lead-one"
+    )
+
+    stats = run_discover(sheets, search, analyzer, dry_run=True)
+    assert stats["saved"] == 1
+    sheets.append_lead.assert_not_called()
+
+
+def test_run_followup_updates_rows_and_isolates_errors() -> None:
+    sheets = MagicMock()
+    sheets.get_accepted_leads_for_followup.return_value = [
+        {
+            "row_number": 2,
+            "Full Name": "Alex Chen",
+            "Role & Company": "Head of eCommerce @ BrandX",
+            "LinkedIn URL": "https://www.linkedin.com/in/alex-chen",
+        },
+        {
+            "row_number": 3,
+            "Full Name": "Maya Patel",
+            "Role & Company": "Founder @ ShopCo",
+            "LinkedIn URL": "https://www.linkedin.com/in/maya-patel",
+        },
+    ]
+
+    search = MagicMock()
+    search.fetch_post_accept_activity.return_value = {"snippets": [], "source_urls": []}
+
+    analyzer = MagicMock()
+    analyzer.draft_followup.side_effect = [
+        RuntimeError("Transient failure"),
+        FollowUpDraft(
+            latest_activity_summary="[Verified] Expansion announcement.",
+            suggested_message="Hi Maya, thanks for connecting!",
+        ),
+    ]
+
+    stats = run_followup(sheets, search, analyzer, dry_run=False)
+    assert stats["eligible"] == 2
+    assert stats["failed"] == 1
+    assert stats["updated"] == 1
+    sheets.update_followup_row.assert_called_once()
+    assert sheets.update_followup_row.call_args.kwargs["row_number"] == 3

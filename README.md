@@ -1,0 +1,103 @@
+# LinkedIn B2B Prospecting Agent (Google Sheets + GitHub Actions)
+
+Hệ thống tự động tìm kiếm, phân tích prospect LinkedIn (thị trường US/AU/CA) và soạn tin nhắn follow-up sau khi kết nối được chấp nhận. Toàn bộ dữ liệu đọc/ghi trực tiếp lên **Google Sheets** — người dùng cuối chỉ cần 1 đường link Sheet, không cần cài đặt phần mềm.
+
+## Cấu trúc thư mục
+
+```text
+.
+├── .github/workflows/
+│   └── prospect.yml       # Cron chạy ngầm (discover 06:30 UTC+7, followup mỗi 2 tiếng) + trigger tay
+├── apps_script/
+│   └── Code.gs            # Menu nút bấm trong Google Sheets gọi GitHub Actions
+├── src/
+│   ├── main.py            # CLI: python src/main.py --mode init-sheet|discover|followup
+│   ├── config.py          # Đọc biến môi trường / .env
+│   ├── search.py          # Serper.dev X-ray search + chuẩn hóa URL + Jina Reader
+│   ├── analyzer.py        # Gemini API (google-genai) + structured output + retry 429
+│   ├── sheets.py          # Đọc/ghi Google Sheets (Leads, Config, Blacklist)
+│   ├── schemas.py         # Pydantic schemas (ProspectReport, FollowUpDraft)
+│   └── prompts.py         # System prompts & user prompt builders
+├── tests/                 # Unit & integration tests (mocked)
+├── requirements.txt
+└── .env.example
+```
+
+## 1. Tạo Google Service Account & chia sẻ Google Sheet
+
+1. Vào Google Cloud Console → tạo hoặc chọn 1 project.
+2. Bật **Google Sheets API** (và Google Drive API nếu cần).
+3. Vào **IAM & Admin → Service Accounts → Create Service Account**.
+4. Tạo key JSON (`Keys → Add Key → Create new key → JSON`) và lưu file an toàn ngoài Git (không commit).
+5. Tạo 1 Google Sheet mới, copy `SHEET_ID` từ URL (`https://docs.google.com/spreadsheets/d/<SHEET_ID>/edit`).
+6. Nhấn **Share** trên Google Sheet và cấp quyền **Editor** cho email của Service Account (`...@...iam.gserviceaccount.com`) và email người sử dụng.
+
+## 2. Chạy thử local
+
+```bash
+uv venv .venv
+uv pip install --python .venv/bin/python -r requirements.txt
+cp .env.example .env
+```
+
+Điền 4 biến bắt buộc trong `.env`:
+- `GEMINI_API_KEY`
+- `SERPER_API_KEY`
+- `GOOGLE_SA_JSON` (đường dẫn tới file `.json` local, chuỗi JSON thô, hoặc chuỗi base64 của JSON)
+- `SHEET_ID`
+
+Khởi tạo 3 tab (`Leads`, `Config`, `Blacklist`), freeze cột `A:G`, dropdown `Status`, conditional formatting `Priority`:
+
+```bash
+.venv/bin/python src/main.py --mode init-sheet
+```
+
+Chạy test discovery 5 lead đầu:
+
+```bash
+.venv/bin/python src/main.py --mode discover --limit 5
+```
+
+Chạy test dry-run (không ghi vào Sheet):
+
+```bash
+.venv/bin/python src/main.py --mode discover --limit 2 --dry-run
+```
+
+Đổi `Status` của 1 dòng trong Sheet sang `Accepted`, rồi chạy follow-up:
+
+```bash
+.venv/bin/python src/main.py --mode followup
+```
+
+Chạy unit tests:
+
+```bash
+.venv/bin/pytest -v
+```
+
+## 3. Gắn Apps Script vào Google Sheets
+
+1. Mở Google Sheet → **Extensions → Apps Script**.
+2. Dán nội dung [apps_script/Code.gs](apps_script/Code.gs) vào `Code.gs` và nhấn **Save**.
+3. Vào **Project Settings → Script Properties** và thêm 3 biến:
+   - `GITHUB_TOKEN`: Fine-grained Personal Access Token chỉ cấp quyền **Actions: Read and write** cho đúng private repo.
+   - `GITHUB_OWNER`: GitHub username hoặc org name.
+   - `GITHUB_REPO`: Tên repository.
+4. Reload Google Sheet để thấy menu **🤖 WGT LinkedIn**.
+5. Lần đầu người dùng bấm nút trên menu, Google sẽ yêu cầu cấp quyền 1 lần duy nhất (`Continue → Allow`).
+
+## 4. Triển khai GitHub Actions (Private Repo)
+
+1. Push code lên **private repository** trên GitHub.
+2. Vào **Settings → Secrets and variables → Actions → New repository secret**, thêm:
+   - `GEMINI_API_KEY`
+   - `SERPER_API_KEY`
+   - `GOOGLE_SA_JSON` (dán nguyên nội dung JSON hoặc chuỗi base64)
+   - `SHEET_ID`
+   - *(Tùy chọn)* `JINA_API_KEY` (nếu vượt free tier Jina Reader)
+3. Kiểm tra tab **Actions → Prospecting Agent → Run workflow** để chạy thử `discover` hoặc `followup`.
+
+Lịch chạy tự động trong `.github/workflows/prospect.yml`:
+- `discover`: `30 23 * * *` UTC (06:30 sáng giờ Việt Nam, UTC+7)
+- `followup`: `0 */2 * * *` (mỗi 2 tiếng tự động xử lý các dòng `Status = Accepted` chưa có tin nhắn ở cột `J`)

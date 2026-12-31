@@ -1,0 +1,78 @@
+name: Prospecting Agent
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Execution mode"
+        required: true
+        default: "discover"
+        type: choice
+        options:
+          - discover
+          - followup
+          - init-sheet
+      limit:
+        description: "Optional override limit (leave empty to use Config sheet)"
+        required: false
+        default: ""
+        type: string
+  schedule:
+    # 06:30 Asia/Ho_Chi_Minh (UTC+7) daily -> discover
+    - cron: "30 23 * * *"
+    # Every 2 hours -> followup
+    - cron: "0 */2 * * *"
+
+concurrency:
+  group: prospect-sheet-sync
+  cancel-in-progress: false
+
+jobs:
+  run-agent:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Determine mode and args
+        id: config
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            if [ "${{ github.event.schedule }}" = "30 23 * * *" ]; then
+              MODE="discover"
+            else
+              MODE="followup"
+            fi
+            LIMIT=""
+          else
+            MODE="${{ github.event.inputs.mode }}"
+            LIMIT="${{ github.event.inputs.limit }}"
+          fi
+          echo "mode=${MODE}" >> "$GITHUB_OUTPUT"
+          echo "limit=${LIMIT}" >> "$GITHUB_OUTPUT"
+
+      - name: Run prospecting agent
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          SERPER_API_KEY: ${{ secrets.SERPER_API_KEY }}
+          GOOGLE_SA_JSON: ${{ secrets.GOOGLE_SA_JSON }}
+          SHEET_ID: ${{ secrets.SHEET_ID }}
+          JINA_API_KEY: ${{ secrets.JINA_API_KEY }}
+        run: |
+          ARGS=("--mode" "${{ steps.config.outputs.mode }}")
+          if [ -n "${{ steps.config.outputs.limit }}" ]; then
+            ARGS+=("--limit" "${{ steps.config.outputs.limit }}")
+          fi
+          python src/main.py "${ARGS[@]}"
